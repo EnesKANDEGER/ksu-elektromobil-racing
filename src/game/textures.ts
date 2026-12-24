@@ -373,7 +373,7 @@ export function makeAero28Textures(): {
     // White circular #28 race number roundel on lower mid-door (upright on both flanks!)
     ctx.save();
     ctx.translate(545, 195);
-    ctx.scale(isRight ? -1 : 1, -1);
+    ctx.scale(isRight ? 1 : -1, -1);
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
     ctx.arc(0, 0, 42, 0, Math.PI * 2);
@@ -391,7 +391,7 @@ export function makeAero28Textures(): {
     // Secondary technical inspection white circle above door (upright!)
     ctx.save();
     ctx.translate(635, 280);
-    ctx.scale(isRight ? -1 : 1, -1);
+    ctx.scale(isRight ? 1 : -1, -1);
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
     ctx.arc(0, 0, 30, 0, Math.PI * 2);
@@ -535,7 +535,7 @@ export function makeHand51Textures(): {
       ctx.scale(1, -1);
     }
     ctx.translate(540, 211);
-    ctx.scale(isRight ? -1 : 1, -1);
+    ctx.scale(isRight ? 1 : -1, -1);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(-48, -46, 96, 92);
     ctx.strokeStyle = '#cbd5e1';
@@ -617,7 +617,7 @@ export function makeNavyGtTextures(): {
       ctx.scale(1, -1);
     }
     ctx.translate(380, 210);
-    ctx.scale(isRight ? -1 : 1, -1);
+    ctx.scale(isRight ? 1 : -1, -1);
     ctx.fillStyle = '#e2e8f0';
     ctx.beginPath();
     ctx.arc(0, 0, 44, 0, Math.PI * 2);
@@ -695,7 +695,7 @@ export function makeRed46Textures(): {
     // White upright '46' plate on rear C-pillar/quarter
     ctx.save();
     ctx.translate(253, 326);
-    ctx.scale(isRight ? -1 : 1, -1);
+    ctx.scale(isRight ? 1 : -1, -1);
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(-43, -31, 86, 62);
     ctx.strokeStyle = '#0f172a';
