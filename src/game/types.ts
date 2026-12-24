@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 
-export type VehicleId = 'ksu20' | 'alya' | 'maras' | 'toros';
+export type VehicleId = 'ksu20' | 'aero28' | 'hand51' | 'navy_gt' | 'red46';
 
 export type TrackId = 'avsar' | 'ahirdagi' | 'menzelet';
 
@@ -9,6 +9,8 @@ export type RaceMode = 'championship' | 'time_attack' | 'efficiency_drift';
 export type GameScreen = 'garage' | 'racing' | 'paused' | 'finished';
 
 export type CameraMode = 'chase' | 'front' | 'hood';
+
+export type LightingMode = 'sunset' | 'night';
 
 export interface VehicleStatsDisplay {
   speed: number; // 0-100
@@ -25,6 +27,7 @@ export interface VehicleSpec {
   number: string;
   primaryColor: string;
   accentColor: string;
+  nominalRangeKm: number;
   displayStats: VehicleStatsDisplay;
   // Physics tuning
   maxSpeedKmh: number;
@@ -70,6 +73,8 @@ export interface CarVisualRig {
   frontRightPivot: THREE.Group;
   brakeLights: THREE.MeshBasicMaterial[];
   ersGlow: THREE.Mesh[];
+  headlightBeams?: THREE.SpotLight[];
+  headlightEmitterMats?: THREE.MeshBasicMaterial[];
 }
 
 export interface RacerState {
@@ -80,7 +85,7 @@ export interface RacerState {
   x: number;
   y: number;
   z: number;
-  heading: number; // radians, 0 = +Z, matches sin/cos forward
+  heading: number; // radians, 0 = +Z
   speed: number; // m/s
   lateralVel: number;
   steerAngle: number;
@@ -116,6 +121,25 @@ export interface MinimapDot {
   color: string;
 }
 
+export interface AdasTrafficSign {
+  code: string;
+  label: string;
+  severity: 'info' | 'warn' | 'danger';
+}
+
+export interface AdasTelemetry {
+  autoHeadlightsOn: boolean;
+  lightingMode: LightingMode;
+  blindSpotLeft: boolean;
+  blindSpotRight: boolean;
+  laneOffsetNorm: number; // -1..+1
+  laneWarning: 'ok' | 'left' | 'right';
+  trafficSign: AdasTrafficSign;
+  rearCamEnabled: boolean;
+  rangeKm: number;
+  powerKw: number; // positive = motor draw, negative = regen charging
+}
+
 export interface HudSnapshot {
   screen: GameScreen;
   mode: RaceMode;
@@ -144,6 +168,7 @@ export interface HudSnapshot {
   wrongWay: boolean;
   muted: boolean;
   isTouchDevice: boolean;
+  adas: AdasTelemetry;
   minimapDots: MinimapDot[];
   standings: Array<{
     pos: number;

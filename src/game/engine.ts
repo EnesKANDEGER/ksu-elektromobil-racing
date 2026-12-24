@@ -6,18 +6,21 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 
 import { TRACKS } from '../data/tracks';
 import { VEHICLES } from '../data/vehicles';
+import { computeAdasTelemetry } from './adas';
 import { AiProfile, computeAiInputs, createAiProfile } from './aiRacers';
 import { EvAudioSynth } from './audio';
-import { buildVehicleRig } from './carModels';
+import { carAssetLoader } from './carAssetLoader';
 import { createOutdoorEnvironment, createStudioEnvironment } from './environment';
 import { ControlInputs, stepRacerPhysics } from './physics';
 import { makeShowroomFloorPbr, makeSoftSmokeTexture } from './textures';
 import { BuiltTrack, buildTrackWorld } from './trackBuilder';
 import {
+  AdasTelemetry,
   CameraMode,
   CarVisualRig,
   GameScreen,
   HudSnapshot,
+  LightingMode,
   RaceMode,
   RacerState,
   StoredRecords,
@@ -72,6 +75,7 @@ export class RacingEngine {
   private readonly renderPass: RenderPass;
   private readonly bloomPass: UnrealBloomPass;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly rearCamera: THREE.PerspectiveCamera;
   private readonly audio: EvAudioSynth;
   private readonly onHud: (snap: HudSnapshot) => void;
   private readonly isTouchDevice: boolean;
@@ -84,8 +88,24 @@ export class RacingEngine {
   private studioEnvMap: THREE.Texture | null = null;
   private outdoorEnvMap: THREE.Texture | null = null;
   private raceSun: THREE.DirectionalLight | null = null;
+  private raceHemi: THREE.HemisphereLight | null = null;
+  private raceSkyMesh: THREE.Mesh | null = null;
   private raceSunDir = new THREE.Vector3(0.5, 0.4, 0.5).normalize();
   private raceCloudDome: THREE.Mesh | null = null;
+  private lightingMode: LightingMode = 'sunset';
+  private rearCamEnabled = true;
+  private latestAdas: AdasTelemetry = {
+    autoHeadlightsOn: false,
+    lightingMode: 'sunset',
+    blindSpotLeft: false,
+    blindSpotRight: false,
+    laneOffsetNorm: 0,
+    laneWarning: 'ok',
+    trafficSign: { code: '120', label: 'AÇIK DÜZLÜK', severity: 'info' },
+    rearCamEnabled: true,
+    rangeKm: 100,
+    powerKw: 0,
+  };
 
   // Interactive 360° Mouse & Touch Orbit Camera State (Garage + Live Race!)
   private garageYaw = 0.65;
@@ -184,6 +204,7 @@ export class RacingEngine {
       0.1,
       2000
     );
+    this.rearCamera = new THREE.PerspectiveCamera(68, 2.35, 0.2, 420);
 
     // HDR Selective Bloom Post-Processing Pipeline (subtle silky halos on HDR LEDs & sun glints)
     this.composer = new EffectComposer(this.renderer);
@@ -357,7 +378,7 @@ export class RacingEngine {
     if (this.garageCarRig) {
       this.garageTurntable.remove(this.garageCarRig.root);
     }
-    const rig = buildVehicleRig(id);
+    const rig = carAssetLoader.createProceduralRig(id);
     rig.root.position.set(0, 0.22, 0);
     this.garageCarRig = rig;
     this.garageTurntable.add(rig.root);
@@ -382,6 +403,8 @@ export class RacingEngine {
       if (this.screen === 'racing') {
         if (e.code === 'KeyC') this.toggleCamera();
         else if (e.code === 'KeyV') this.resetOrbitCamera();
+        else if (e.code === 'KeyL') this.toggleLightingMode();
+        else if (e.code === 'KeyM') this.toggleRearCam();
         else if (e.code === 'KeyR') this.respawnPlayerOnTrack();
         else if (e.code === 'Escape' || e.code === 'KeyP') this.pauseRace();
         else if (e.code === 'Space') e.preventDefault();
@@ -552,6 +575,70 @@ export class RacingEngine {
     this.emitHud();
   }
 
+  public toggleLightingMode(): void {
+    this.lightingMode = this.lightingMode === 'sunset' ? 'night' : 'sunset';
+    this.latestAdas.lightingMode = this.lightingMode;
+    this.latestAdas.autoHeadlightsOn = this.lightingMode === 'night';
+    if (this.screen === 'racing' || this.screen === 'paused') {
+      this.applyRaceAtmosphere();
+      this.syncHeadlightBeams();
+    }
+    this.emitHud();
+  }
+
+  private syncHeadlightBeams(): void {
+    for (const racer of this.racers) {
+      const rig = this.racerRigs.get(racer.id);
+      if (!rig?.headlightBeams) continue;
+      const beamOn = racer.isPlayer ? this.latestAdas.autoHeadlightsOn : this.lightingMode === 'night';
+      const intensity = beamOn ? (racer.isPlayer ? 48 : 22) : 0;
+      for (const beam of rig.headlightBeams) {
+        beam.intensity = intensity;
+      }
+    }
+  }
+
+  public toggleRearCam(): void {
+    this.rearCamEnabled = !this.rearCamEnabled;
+    this.latestAdas.rearCamEnabled = this.rearCamEnabled;
+    this.emitHud();
+  }
+
+  private applyRaceAtmosphere(): void {
+    if (this.raceSkyMesh) this.raceScene.remove(this.raceSkyMesh);
+    if (this.raceCloudDome) this.raceScene.remove(this.raceCloudDome);
+    if (this.outdoorEnvMap) this.outdoorEnvMap.dispose();
+
+    const isNight = this.lightingMode === 'night';
+    const atmo = createOutdoorEnvironment(this.renderer, this.trackId, this.lightingMode);
+    this.outdoorEnvMap = atmo.envMap;
+    this.raceSunDir.copy(atmo.sunDirection);
+    this.raceSkyMesh = atmo.sky;
+    this.raceCloudDome = atmo.cloudDome;
+    this.raceScene.environment = atmo.envMap;
+    this.raceScene.add(atmo.sky);
+    this.raceScene.add(atmo.cloudDome);
+
+    if (this.raceHemi) {
+      this.raceHemi.color.setHex(isNight ? 0x2a4570 : 0xb8d8ff);
+      this.raceHemi.groundColor.setHex(isNight ? 0x0c111a : 0x4b4437);
+      this.raceHemi.intensity = isNight ? 0.38 : 0.92;
+    }
+    if (this.raceSun) {
+      this.raceSun.color.setHex(isNight ? 0x6b90c8 : 0xffe1b5);
+      this.raceSun.intensity = isNight ? 0.52 : 2.25;
+    }
+    const fogCol = isNight
+      ? 0x0b1426
+      : this.trackId === 'menzelet'
+      ? 0xc8d8e6
+      : this.trackId === 'ahirdagi'
+      ? 0xc9d0d8
+      : 0xd8cbb8;
+    const spec = TRACKS[this.trackId];
+    this.raceScene.fog = new THREE.FogExp2(fogCol, spec.fogDensity * (isNight ? 1.05 : 0.68));
+  }
+
   public setTouchInput(key: keyof ControlInputs, value: boolean): void {
     this.touchInputs[key] = value;
     if (value) this.audio.unlock();
@@ -579,24 +666,12 @@ export class RacingEngine {
     this.sectorNotice = null;
     this.sectorNoticeTimer = 0;
 
-    // Physical Preetham/Rayleigh/Mie Atmospheric Sky + True HDR PMREM IBL + Volumetric Cloud Dome!
-    if (this.outdoorEnvMap) {
-      this.outdoorEnvMap.dispose();
-    }
-    const atmo = createOutdoorEnvironment(this.renderer, this.trackId);
-    this.outdoorEnvMap = atmo.envMap;
-    this.raceSunDir.copy(atmo.sunDirection);
-    this.raceCloudDome = atmo.cloudDome;
-    this.raceScene.environment = atmo.envMap;
-    this.raceScene.add(atmo.sky);
-    this.raceScene.add(atmo.cloudDome);
-
-    // Golden Hour Mediterranean Hemisphere Sky/Ground Fill + Sun-Aligned Shadow Light
+    // Physical Atmospheric Sky + True HDR PMREM IBL + Volumetric Cloud Dome (Sunset / Night)!
     const hemi = new THREE.HemisphereLight(0xb8d8ff, 0x4b4437, 0.92);
     this.raceScene.add(hemi);
+    this.raceHemi = hemi;
 
     const sun = new THREE.DirectionalLight(0xffe1b5, 2.25);
-    sun.position.copy(this.raceSunDir).multiplyScalar(95);
     sun.castShadow = true;
     const shadowRes = this.isTouchDevice ? 1024 : 2048;
     sun.shadow.mapSize.set(shadowRes, shadowRes);
@@ -612,6 +687,8 @@ export class RacingEngine {
     this.raceScene.add(sun.target);
     this.raceSun = sun;
 
+    this.applyRaceAtmosphere();
+
     this.raceOrbitYaw = 0;
     this.raceOrbitPitch = 0.34;
     this.raceOrbitDist = 7.0;
@@ -619,20 +696,24 @@ export class RacingEngine {
 
     const spec = TRACKS[this.trackId];
     this.activeTrack = buildTrackWorld(this.raceScene, spec);
+    // Re-apply fog color to respect night mode if user toggled night before restart
+    if (this.lightingMode === 'night') {
+      this.raceScene.fog = new THREE.FogExp2(0x0b1426, spec.fogDensity * 1.05);
+    }
 
-    // Spawn player + 3 AI opponents (Championship) or solo (Time Attack / Efficiency & Drift)
+    // Spawn player + 4 AI KSÜ opponents (all 5 real KSÜ vehicles on track in Championship!)
     this.racers = [];
     const roster: Array<{ id: string; name: string; vehicleId: VehicleId; isPlayer: boolean }> = [
       { id: 'player', name: 'SEN', vehicleId: this.vehicleId, isPlayer: true },
     ];
 
     if (this.mode === 'championship') {
-      const otherIds: VehicleId[] = (['ksu20', 'alya', 'maras', 'toros'] as VehicleId[]).filter(
+      const otherIds: VehicleId[] = (['ksu20', 'aero28', 'hand51', 'navy_gt', 'red46'] as VehicleId[]).filter(
         (v) => v !== this.vehicleId
       );
-      const aiNames = ['A. Yılmaz', 'E. Kaya', 'M. Demir'];
+      const aiNames = ['A. Yılmaz', 'E. Kaya', 'M. Demir', 'Z. Arslan'];
       otherIds.forEach((vid, i) => {
-        roster.push({ id: `ai_${i + 1}`, name: aiNames[i], vehicleId: vid, isPlayer: false });
+        roster.push({ id: `ai_${i + 1}`, name: aiNames[i] ?? `KSÜ AI ${i + 1}`, vehicleId: vid, isPlayer: false });
       });
     }
 
@@ -680,7 +761,7 @@ export class RacingEngine {
       };
       this.racers.push(racer);
 
-      const rig = buildVehicleRig(entry.vehicleId);
+      const rig = carAssetLoader.createProceduralRig(entry.vehicleId);
       rig.root.position.set(racer.x, racer.y, racer.z);
       rig.root.rotation.y = racer.heading;
       this.raceScene.add(rig.root);
@@ -804,6 +885,11 @@ export class RacingEngine {
       }
       this.renderPass.scene = this.raceScene;
       this.composer.render();
+
+      // Render Live KSÜ ADAS Rear-View Camera Picture-in-Picture Mirror!
+      if (this.rearCamEnabled && (this.screen === 'racing' || this.screen === 'paused') && this.racers[0]) {
+        this.renderRearViewMirror(this.racers[0]);
+      }
     }
 
     this.rafId = requestAnimationFrame(this.loop);
@@ -830,6 +916,17 @@ export class RacingEngine {
         this.audio.playCountdownBeep(true);
       }
       this.updateCamera(player, dt);
+      this.latestAdas = computeAdasTelemetry(
+        player,
+        this.racers,
+        VEHICLES[player.vehicleId],
+        track,
+        this.getPlayerInputs(),
+        this.lightingMode,
+        this.rearCamEnabled,
+        false
+      );
+      this.syncHeadlightBeams();
       this.hudEmitAccum += dt;
       if (this.hudEmitAccum >= 0.06) {
         this.hudEmitAccum = 0;
@@ -941,7 +1038,7 @@ export class RacingEngine {
       rig.frontLeftPivot.rotation.y = racer.steerAngle;
       rig.frontRightPivot.rotation.y = racer.steerAngle;
 
-      // HDR Brake light & ERS strip visuals (triggers realistic red tail-light bloom on braking!)
+      // HDR Brake light, ERS strip & KSÜ ADAS Auto-Headlight Beam control!
       const braking = racer.isPlayer ? playerInputs.brake : racer.speed < 18;
       for (const bl of rig.brakeLights) {
         if (braking) {
@@ -952,6 +1049,13 @@ export class RacingEngine {
       }
       for (const glow of rig.ersGlow) {
         glow.visible = racer.ersActive;
+      }
+      if (rig.headlightBeams) {
+        const beamOn = racer.isPlayer ? this.latestAdas.autoHeadlightsOn : this.lightingMode === 'night';
+        const intensity = beamOn ? (racer.isPlayer ? 36 : 16) : 0;
+        for (const beam of rig.headlightBeams) {
+          beam.intensity = intensity;
+        }
       }
 
       // Rear tire drift smoke & asphalt skid marks
@@ -971,8 +1075,20 @@ export class RacingEngine {
       }
     }
 
-    // Update EV Motor & Tire Drift Audio
+    // Compute KSÜ ADAS Real-Time Sensor Fusion (Auto Headlights, Blind Spot, Lane Assist, Traffic Sign, 100 km Range!)
     const playerSpec = VEHICLES[player.vehicleId];
+    this.latestAdas = computeAdasTelemetry(
+      player,
+      this.racers,
+      playerSpec,
+      track,
+      playerInputs,
+      this.lightingMode,
+      this.rearCamEnabled,
+      this.lastRegenActive
+    );
+
+    // Update EV Motor & Tire Drift Audio
     this.audio.updateTelemetry(
       Math.abs(player.speed) / (playerSpec.maxSpeedKmh / 3.6),
       playerInputs.throttle,
@@ -1182,6 +1298,40 @@ export class RacingEngine {
     });
   }
 
+  /**
+   * Renders live Rear-View Camera PiP directly into the top-center glassmorphic mirror frame
+   * using WebGL setViewport + setScissor (zero extra post-processing overhead -> stays 60 FPS on iPhone!)
+   */
+  private renderRearViewMirror(player: RacerState): void {
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    const pipW = Math.min(232, Math.max(142, Math.round(w * 0.2)));
+    const pipH = Math.round(pipW * 0.36);
+    const pipX = Math.round((w - pipW) * 0.5);
+    const topOffset = 54;
+    const pipY = Math.max(8, h - topOffset - pipH);
+
+    const yaw = player.heading + player.driftAngle;
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+
+    this.rearCamera.aspect = pipW / Math.max(1, pipH);
+    this.rearCamera.updateProjectionMatrix();
+    this.rearCamera.position.set(player.x - fx * 2.15, player.y + 1.18, player.z - fz * 2.15);
+    this.rearCamera.lookAt(player.x - fx * 34, player.y + 0.95, player.z - fz * 34);
+
+    const prevAutoClear = this.renderer.autoClear;
+    this.renderer.autoClear = false;
+    this.renderer.setScissorTest(true);
+    this.renderer.setViewport(pipX, pipY, pipW, pipH);
+    this.renderer.setScissor(pipX, pipY, pipW, pipH);
+    this.renderer.clearDepth();
+    this.renderer.render(this.raceScene, this.rearCamera);
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, w, h);
+    this.renderer.autoClear = prevAutoClear;
+  }
+
   private emitHud(): void {
     const player = this.racers[0];
     const sorted = this.getSortedRacers();
@@ -1223,6 +1373,7 @@ export class RacingEngine {
       wrongWay: this.lastWrongWay,
       muted: this.audio.isMuted(),
       isTouchDevice: this.isTouchDevice,
+      adas: this.latestAdas,
       minimapDots: this.racers.map((r) => ({
         x: r.x,
         z: r.z,

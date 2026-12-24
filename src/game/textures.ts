@@ -329,6 +329,426 @@ export function makeKsu20UltraTextures(): {
   return { map, roughnessMap, normalMap };
 }
 
+/**
+ * 2) Turuncu Aero #28 — Metallic Burnt-Copper-Orange Streamliner Bullet PBR Textures!
+ * Matches reference photos: glossy pearlescent orange body, white circle #28, tech sticker & red Turkish crescent/star.
+ */
+export function makeAero28Textures(): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const S = 1024;
+  const [c, ctx] = makeCanvas(S, S);
+  const [rc, rctx] = makeCanvas(S, S);
+
+  // Rich metallic copper-orange automotive gradient
+  const grad = ctx.createLinearGradient(0, 0, S, 0);
+  grad.addColorStop(0.0, '#9c3e08');
+  grad.addColorStop(0.35, '#cc5810');
+  grad.addColorStop(0.7, '#e26d18');
+  grad.addColorStop(1.0, '#b94c0c');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, S, S);
+  rctx.fillStyle = '#181818'; // high-gloss pearlescent clearcoat
+  rctx.fillRect(0, 0, S, S);
+
+  // Subtle metallic copper flake shimmer
+  for (let i = 0; i < 4500; i++) {
+    const x = (i * 173) % S;
+    const y = (i * 293 + Math.floor(i / 128) * 29) % S;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,210,140,0.045)' : 'rgba(90,28,0,0.04)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const paintSide = (isRight: boolean) => {
+    ctx.save();
+    rctx.save();
+    if (isRight) {
+      ctx.translate(0, S);
+      ctx.scale(1, -1);
+      rctx.translate(0, S);
+      rctx.scale(1, -1);
+    }
+
+    // White circular #28 race number roundel on lower mid-door (upright on both flanks!)
+    ctx.save();
+    ctx.translate(545, 195);
+    ctx.scale(isRight ? -1 : 1, -1);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(0, 0, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 42px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('28', 0, 2);
+    ctx.restore();
+
+    // Secondary technical inspection white circle above door (upright!)
+    ctx.save();
+    ctx.translate(635, 280);
+    ctx.scale(isRight ? -1 : 1, -1);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('EC', 0, -6);
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('KSÜ', 0, 10);
+    ctx.restore();
+
+    // Red Turkish crescent & star on rear haunch (clearly seen in photo 075146!)
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(240, 290, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(236, 290, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(241, 290, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Door seam & dark aerodynamic carbon sill stripe
+    ctx.strokeStyle = 'rgba(20, 10, 4, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(465, 95);
+    ctx.lineTo(465, 340);
+    ctx.moveTo(670, 95);
+    ctx.lineTo(670, 340);
+    ctx.stroke();
+
+    rctx.fillStyle = '#404040';
+    rctx.beginPath();
+    rctx.arc(545, 195, 42, 0, Math.PI * 2);
+    rctx.fill();
+
+    ctx.restore();
+    rctx.restore();
+  };
+  paintSide(false);
+  paintSide(true);
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return { map, roughnessMap: new THREE.CanvasTexture(rc) };
+}
+
+/**
+ * 3) El İzli Beyaz #51 — 2023 Kurul Özel Ödülü Pearl-White Handprint Livery!
+ * Authentic colorful painted handprints stamped all across the white teardrop body + '51 / 2023' door badge.
+ */
+export function makeHand51Textures(): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const S = 1024;
+  const [c, ctx] = makeCanvas(S, S);
+  const [rc, rctx] = makeCanvas(S, S);
+
+  ctx.fillStyle = '#f3f6fa';
+  ctx.fillRect(0, 0, S, S);
+  rctx.fillStyle = '#1c1c1c';
+  rctx.fillRect(0, 0, S, S);
+
+  // Vector painted handprint stamper (palm + 5 spread fingers!)
+  const drawHandprint = (x: number, y: number, scale: number, rot: number, color: string) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = color;
+
+    // Palm
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 12, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 5 spread fingers (thumb + index + middle + ring + pinky)
+    const fingers: Array<[number, number, number, number, number]> = [
+      [-14, 4, 3.6, 10, -0.62],
+      [-8, -11, 3.2, 13, -0.22],
+      [-1, -14, 3.3, 15, -0.02],
+      [6, -12, 3.1, 13.5, 0.16],
+      [12, -7, 2.7, 10.5, 0.36],
+    ];
+    for (const [fx, fy, rx, ry, a] of fingers) {
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  };
+
+  let seed = 202351;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const handColors = [
+    '#e11d48',
+    '#2563eb',
+    '#16a34a',
+    '#eab308',
+    '#9333ea',
+    '#f97316',
+    '#06b6d4',
+    '#db2777',
+    '#1e293b',
+  ];
+
+  // Stamp 115 vibrant colorful handprints across hood, fenders, doors & rear!
+  for (let i = 0; i < 115; i++) {
+    const hx = 40 + rand() * (S - 80);
+    const hy = 55 + rand() * (S - 110);
+    // Keep door number circle relatively clear
+    if (Math.hypot(hx - 540, hy - 210) < 52 || Math.hypot(hx - 540, hy - (S - 210)) < 52) {
+      continue;
+    }
+    const sc = 0.72 + rand() * 0.62;
+    const rot = (rand() - 0.5) * Math.PI * 1.8;
+    const col = handColors[Math.floor(rand() * handColors.length)];
+    drawHandprint(hx, hy, sc, rot, col);
+  }
+
+  // Paint crisp upright '51 / 2023' door race plate on both sides
+  for (const isRight of [false, true]) {
+    ctx.save();
+    if (isRight) {
+      ctx.translate(0, S);
+      ctx.scale(1, -1);
+    }
+    ctx.translate(540, 211);
+    ctx.scale(isRight ? -1 : 1, -1);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-48, -46, 96, 92);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(-48, -46, 96, 92);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 44px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('51', 0, -13);
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillStyle = '#475569';
+    ctx.fillText('2023', 0, 25);
+    ctx.restore();
+  }
+
+  // Hood circular KSÜ emblem
+  ctx.save();
+  ctx.translate(820, 512);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#1e3a8a';
+  ctx.beginPath();
+  ctx.arc(0, 0, 38, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 22px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('KSÜ', 0, 0);
+  ctx.restore();
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return { map, roughnessMap: new THREE.CanvasTexture(rc) };
+}
+
+/**
+ * 4) Lacivert Çift Şeritli — Deep Midnight-Navy Racing Coupe with Twin White Racing Stripes & Wave Accents!
+ */
+export function makeNavyGtTextures(): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const S = 1024;
+  const [c, ctx] = makeCanvas(S, S);
+  const [rc, rctx] = makeCanvas(S, S);
+
+  ctx.fillStyle = '#0a1b38';
+  ctx.fillRect(0, 0, S, S);
+  rctx.fillStyle = '#141414'; // ultra glossy deep midnight blue
+  rctx.fillRect(0, 0, S, S);
+
+  // Twin crisp white center racing stripes from front nose tip right over hood & roof!
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 474, S, 28);
+  ctx.fillRect(0, 522, S, 28);
+
+  // Signature curved white wave/mustache stripes sweeping out across the front fenders (photo f9c9658a top-right!)
+  for (const sign of [-1, 1]) {
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(940, 512 + sign * 42);
+    ctx.quadraticCurveTo(875, 512 + sign * 120, 845, 512 + sign * 185);
+    ctx.quadraticCurveTo(820, 512 + sign * 235, 765, 512 + sign * 265);
+    ctx.stroke();
+  }
+
+  // Side white circular number roundels (upright on both doors!)
+  for (const isRight of [false, true]) {
+    ctx.save();
+    if (isRight) {
+      ctx.translate(0, S);
+      ctx.scale(1, -1);
+    }
+    ctx.translate(380, 210);
+    ctx.scale(isRight ? -1 : 1, -1);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0a1b38';
+    ctx.font = '900 32px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('KSÜ', 0, 0);
+    ctx.restore();
+  }
+
+  // Small red tow-hook lightning emblem on lower nose
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(972, 512);
+  ctx.lineTo(954, 524);
+  ctx.lineTo(962, 512);
+  ctx.lineTo(944, 500);
+  ctx.stroke();
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return { map, roughnessMap: new THREE.CanvasTexture(rc) };
+}
+
+/**
+ * 5) Kırmızı-Siyah #46 — Kahramanmaraş Crimson-Red & Matte-Black Nose Mask Wedge Prototype!
+ * Authentic curved matte-black front hood mask, black center stripe, white #46 side badge & circled lightning icons.
+ */
+export function makeRed46Textures(): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const S = 1024;
+  const [c, ctx] = makeCanvas(S, S);
+  const [rc, rctx] = makeCanvas(S, S);
+
+  // Vibrant crimson racing red glossy body
+  ctx.fillStyle = '#d91c1c';
+  ctx.fillRect(0, 0, S, S);
+  rctx.fillStyle = '#1c1c1c';
+  rctx.fillRect(0, 0, S, S);
+
+  // Iconic curved MATTE-BLACK front nose & hood mask (photo f9c9658a top-left!)
+  const drawNoseMask = (context: CanvasRenderingContext2D, fill: string) => {
+    context.fillStyle = fill;
+    context.beginPath();
+    context.moveTo(S, 230);
+    context.lineTo(805, 285);
+    context.quadraticCurveTo(745, 512, 805, 739);
+    context.lineTo(S, 794);
+    context.closePath();
+    context.fill();
+  };
+  drawNoseMask(ctx, '#121419');
+  drawNoseMask(rctx, '#888888'); // distinct matte-black roughness contrast against glossy red!
+
+  // Matte-black center roof racing stripe
+  ctx.fillStyle = '#121419';
+  ctx.fillRect(0, 494, 810, 36);
+  rctx.fillStyle = '#7a7a7a';
+  rctx.fillRect(0, 494, 810, 36);
+
+  // Both flanks: white '46' rear quarter plate + black circled lightning bolt icons + door shut-lines
+  for (const isRight of [false, true]) {
+    ctx.save();
+    if (isRight) {
+      ctx.translate(0, S);
+      ctx.scale(1, -1);
+    }
+
+    // White upright '46' plate on rear C-pillar/quarter
+    ctx.save();
+    ctx.translate(253, 326);
+    ctx.scale(isRight ? -1 : 1, -1);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-43, -31, 86, 62);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(-43, -31, 86, 62);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 44px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('46', 0, 2);
+    ctx.restore();
+
+    // Circled black lightning bolt electric symbols along side flank (photo f9c9658a top-left!)
+    for (const [lx, ly] of [
+      [430, 170],
+      [255, 185],
+    ]) {
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 32, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.moveTo(lx + 4, ly - 22);
+      ctx.lineTo(lx - 12, ly + 2);
+      ctx.lineTo(lx, ly + 2);
+      ctx.lineTo(lx - 6, ly + 22);
+      ctx.lineTo(lx + 12, ly - 2);
+      ctx.lineTo(lx, ly - 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Crisp black door outline
+    ctx.strokeStyle = '#0c0e12';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(355, 110);
+    ctx.lineTo(355, 360);
+    ctx.moveTo(640, 110);
+    ctx.lineTo(640, 360);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return { map, roughnessMap: new THREE.CanvasTexture(rc) };
+}
+
 /** Windshield interior sponsor sun-strip decal */
 export function makeWindshieldStripTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(512, 128);

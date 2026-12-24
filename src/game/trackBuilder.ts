@@ -7,6 +7,7 @@ import {
   AVSAR_WORLD_HEIGHT,
   AVSAR_WORLD_WIDTH,
 } from '../data/avsarSatelliteData';
+import ksuCampusOsm from '../data/ksu_campus_osm.json';
 import {
   makeArchitecturalFacadePbr,
   makeAsphaltPbrTextures,
@@ -477,9 +478,9 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
   // 5. Start / Finish Motorsport Arch, F1 Start Lights, Grandstand, Paddock Tents & Flagpoles
   buildStartFinishComplex(group, samples[0], spec, halfWidth);
 
-  // 6. Track-Specific Architectural Landmarks & Scenery
+  // 6. Track-Specific Architectural Landmarks & Real OSM Campus Integration
   if (spec.id === 'avsar') {
-    buildAvsarArchitecturalCampus(group);
+    buildAvsarArchitecturalCampus(group, samples, halfWidth);
   } else if (spec.id === 'ahirdagi') {
     buildAhirDagiTerrain(group);
   } else {
@@ -710,7 +711,11 @@ function buildHorizonMountainRing(group: THREE.Group, trackId: string): void {
  * - Ground stone plinths, protruding horizontal story ledges, sloped normal-mapped terracotta hip roofs & rooftop details
  * - Hero Domed Kampüs Camii, Rektörlük Fountain Plaza, SE Roundabout Monument & Parked Campus Cars!
  */
-function buildAvsarArchitecturalCampus(group: THREE.Group): void {
+function buildAvsarArchitecturalCampus(
+  group: THREE.Group,
+  samples: SampledTrackPoint[],
+  halfWidth: number
+): void {
   const beigePbr = makeArchitecturalFacadePbr('#e6dcc8', '#b84b36');
   const creamPbr = makeArchitecturalFacadePbr('#f0e7d6', '#c85a32');
   const roofPbr = makeTerracottaRoofPbr();
@@ -758,53 +763,123 @@ function buildAvsarArchitecturalCampus(group: THREE.Group): void {
     envMapIntensity: 1.85,
   });
 
-  const hipRoofGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
-  hipRoofGeo.rotateY(Math.PI / 4);
-
-  for (const b of AVSAR_BUILDINGS) {
-    const bGroup = new THREE.Group();
-    bGroup.position.set(b.x, 0, b.z);
-    bGroup.rotation.y = b.rot;
-
-    const wallMat = b.mat === 'cream' ? facadeCream : facadeBeige;
-    const roofMat = b.roof === 'red' ? redRoof : b.roof === 'slate' ? slateRoof : creamRoof;
-
-    // Ground stone architectural plinth base
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.8, 1.35, b.d + 0.8), stonePlinthMat);
-    plinth.position.y = 0.675;
-    plinth.receiveShadow = true;
-    bGroup.add(plinth);
-
-    // Main reflective-glass & stucco facade volume
-    const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), wallMat);
-    body.position.y = b.h * 0.5;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    bGroup.add(body);
-
-    // Mid-height architectural concrete belt ledge + top eave cornice
-    const midBand = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.5, 0.36, b.d + 0.5), corniceMat);
-    midBand.position.y = b.h * 0.52;
-    const topCornice = new THREE.Mesh(new THREE.BoxGeometry(b.w + 1.25, 0.6, b.d + 1.25), corniceMat);
-    topCornice.position.y = b.h + 0.3;
-    bGroup.add(midBand, topCornice);
-
-    // Sloped hipped roof with overhanging eaves
-    const roofH = Math.min(4.0, Math.max(2.0, Math.min(b.w, b.d) * 0.21));
-    const pitchedRoof = new THREE.Mesh(hipRoofGeo, roofMat);
-    pitchedRoof.scale.set(b.w + 1.15, roofH, b.d + 1.15);
-    pitchedRoof.position.y = b.h + 0.6 + roofH * 0.5;
-    pitchedRoof.castShadow = true;
-    bGroup.add(pitchedRoof);
-
-    // Subtle rooftop HVAC / skylight unit on larger faculty wings
-    if (b.w > 22 && b.roof !== 'red') {
-      const hvac = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 2.2), hvacMat);
-      hvac.position.set(b.w * 0.18, b.h + 1.2, 0);
-      bGroup.add(hvac);
+  // Solar Energy Tunnel Arch along East/South boulevard (triggers KSÜ ADAS Automatic Headlights in daytime!)
+  const tunnelStart = Math.floor(samples.length * 0.42);
+  const tunnelEnd = Math.floor(samples.length * 0.475);
+  const solarSteel = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.35 });
+  const solarPanel = new THREE.MeshPhysicalMaterial({
+    color: 0x0f2544,
+    roughness: 0.12,
+    metalness: 0.55,
+    clearcoat: 1.0,
+    envMapIntensity: 1.8,
+  });
+  for (let i = tunnelStart; i <= tunnelEnd; i += 2) {
+    const s = samples[i % samples.length];
+    const rib = new THREE.Group();
+    rib.position.copy(s.pos);
+    rib.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
+    for (const side of [-1, 1]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.4, 0.45), solarSteel);
+      col.position.set(side * (halfWidth + 1.5), 2.7, 0);
+      rib.add(col);
     }
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(halfWidth * 2 + 3.6, 0.35, 3.6), solarPanel);
+    roof.position.set(0, 5.45, 0);
+    roof.castShadow = true;
+    const ledStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(halfWidth * 1.4, 0.08, 0.25),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.6, 1.5, 2.2) })
+    );
+    ledStrip.position.set(0, 5.22, 0);
+    rib.add(roof, ledStrip);
+    group.add(rib);
+  }
 
-    group.add(bGroup);
+  // If live OpenStreetMap Overpass footprints were fetched, extrude real OSM polygon geometry cleanly!
+  const isLiveOsm =
+    typeof ksuCampusOsm.source === 'string' &&
+    ksuCampusOsm.source.startsWith('openstreetmap-overpass') &&
+    Array.isArray(ksuCampusOsm.buildings) &&
+    ksuCampusOsm.buildings.length >= 12;
+
+  if (isLiveOsm) {
+    const clearSq = (halfWidth + 5.5) * (halfWidth + 5.5);
+    for (const b of ksuCampusOsm.buildings) {
+      if (!b.footprint || b.footprint.length < 3 || b.roof === 'dome') continue;
+      // Reject polygons overlapping the racing asphalt corridor
+      let collidesRoad = false;
+      for (let i = 0; i < samples.length; i += 3) {
+        const sp = samples[i].pos;
+        const dx = b.center[0] - sp.x;
+        const dz = b.center[1] - sp.z;
+        if (dx * dx + dz * dz < clearSq) {
+          collidesRoad = true;
+          break;
+        }
+      }
+      if (collidesRoad) continue;
+
+      const shape = new THREE.Shape();
+      b.footprint.forEach(([fx, fz], idx) => {
+        if (idx === 0) shape.moveTo(fx, -fz);
+        else shape.lineTo(fx, -fz);
+      });
+      shape.closePath();
+
+      const extrudeGeo = new THREE.ExtrudeGeometry(shape, { depth: b.height, bevelEnabled: false });
+      extrudeGeo.rotateX(-Math.PI / 2);
+      const wallMat = b.mat === 'cream' ? facadeCream : facadeBeige;
+      const roofMat = b.roof === 'red' ? redRoof : b.roof === 'slate' ? slateRoof : creamRoof;
+      const mesh = new THREE.Mesh(extrudeGeo, [roofMat, wallMat]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+  } else {
+    const hipRoofGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
+    hipRoofGeo.rotateY(Math.PI / 4);
+
+    for (const b of AVSAR_BUILDINGS) {
+      const bGroup = new THREE.Group();
+      bGroup.position.set(b.x, 0, b.z);
+      bGroup.rotation.y = b.rot;
+
+      const wallMat = b.mat === 'cream' ? facadeCream : facadeBeige;
+      const roofMat = b.roof === 'red' ? redRoof : b.roof === 'slate' ? slateRoof : creamRoof;
+
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.8, 1.35, b.d + 0.8), stonePlinthMat);
+      plinth.position.y = 0.675;
+      plinth.receiveShadow = true;
+      bGroup.add(plinth);
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), wallMat);
+      body.position.y = b.h * 0.5;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      bGroup.add(body);
+
+      const midBand = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.5, 0.36, b.d + 0.5), corniceMat);
+      midBand.position.y = b.h * 0.52;
+      const topCornice = new THREE.Mesh(new THREE.BoxGeometry(b.w + 1.25, 0.6, b.d + 1.25), corniceMat);
+      topCornice.position.y = b.h + 0.3;
+      bGroup.add(midBand, topCornice);
+
+      const roofH = Math.min(4.0, Math.max(2.0, Math.min(b.w, b.d) * 0.21));
+      const pitchedRoof = new THREE.Mesh(hipRoofGeo, roofMat);
+      pitchedRoof.scale.set(b.w + 1.15, roofH, b.d + 1.15);
+      pitchedRoof.position.y = b.h + 0.6 + roofH * 0.5;
+      pitchedRoof.castShadow = true;
+      bGroup.add(pitchedRoof);
+
+      if (b.w > 22 && b.roof !== 'red') {
+        const hvac = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 2.2), hvacMat);
+        hvac.position.set(b.w * 0.18, b.h + 1.2, 0);
+        bGroup.add(hvac);
+      }
+
+      group.add(bGroup);
+    }
   }
 
   // Hero Kampüs Camii

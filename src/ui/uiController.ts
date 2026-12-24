@@ -13,6 +13,8 @@ export interface UiHandlers {
   onRestart: () => void;
   onGarage: () => void;
   onToggleCamera: () => void;
+  onToggleLighting: () => void;
+  onToggleRearCam: () => void;
   onToggleMute: () => void;
   onRespawn: () => void;
   onTouchInput: (key: keyof ControlInputs, active: boolean) => void;
@@ -66,6 +68,19 @@ export class UiController {
   private wrongWayEl!: HTMLElement;
   private muteBtn!: HTMLButtonElement;
   private camBtn!: HTMLButtonElement;
+  private lightBtn!: HTMLButtonElement;
+  private rearCamBtn!: HTMLButtonElement;
+  private rearCamFrameEl!: HTMLElement;
+  private adasHeadlightEl!: HTMLElement;
+  private adasBsmLeftEl!: HTMLElement;
+  private adasBsmRightEl!: HTMLElement;
+  private adasLaneDotEl!: HTMLElement;
+  private adasLaneBoxEl!: HTMLElement;
+  private adasSignCodeEl!: HTMLElement;
+  private adasSignLabelEl!: HTMLElement;
+  private adasSignBoxEl!: HTMLElement;
+  private adasRangeEl!: HTMLElement;
+  private adasPowerEl!: HTMLElement;
   private touchControlsEl!: HTMLElement;
   private minimapCanvas!: HTMLCanvasElement;
   private minimapCtx!: CanvasRenderingContext2D;
@@ -139,7 +154,7 @@ export class UiController {
         <!-- Bottom Garage Dock (Vehicles + Tracks + Modes + Play CTA) -->
         <div class="garage-dock">
           <div class="dock-section">
-            <div class="dock-lbl">1. ARAÇ SEÇ (4 ELEKTROMOBİL)</div>
+            <div class="dock-lbl">1. ARAÇ SEÇ (5 GERÇEK KSÜ ELEKTROMOBİL)</div>
             <div class="car-row">${carButtons}</div>
           </div>
 
@@ -154,7 +169,7 @@ export class UiController {
               <div class="mode-row">
                 <button class="mode-pill active" data-mode="championship" type="button">
                   <strong>🏆 Şampiyona</strong>
-                  <small>3 Tur • 3 AI Rakip</small>
+                  <small>3 Tur • 4 KSÜ Rakip</small>
                 </button>
                 <button class="mode-pill" data-mode="time_attack" type="button">
                   <strong>⏱ Zamana Karşı</strong>
@@ -183,12 +198,20 @@ export class UiController {
           </div>
         </div>
 
-        <!-- Top Center: Controls & Notices -->
+        <!-- Top Center: Controls & Live Rear-View Camera Mirror Bezel -->
         <div class="hud-top-center">
           <button class="hud-mini-btn" id="btn-hud-pause" title="Duraklat (P)" type="button">⏸</button>
           <button class="hud-mini-btn wide" id="btn-hud-cam" title="Kamera Değiştir (C): Takip / Ön Bakış / Kaput" type="button">🎥 Takip</button>
+          <button class="hud-mini-btn wide" id="btn-hud-light" title="Gündüz / Gece & Otomatik Far (L)" type="button">☀ Gün</button>
+          <button class="hud-mini-btn" id="btn-hud-rearcam" title="Geri Görüş Kamerası (M)" type="button">📷</button>
           <button class="hud-mini-btn" id="btn-hud-respawn" title="Pistte Doğ (R)" type="button">↻</button>
           <button class="hud-mini-btn" id="btn-hud-mute" title="Ses" type="button">🔊</button>
+        </div>
+
+        <!-- Live KSÜ ADAS Rear-View Mirror Frame (overlays the live WebGL secondary camera viewport!) -->
+        <div class="rear-cam-frame" id="rear-cam-frame">
+          <span class="rear-cam-tag">● GERİ GÖRÜŞ KAMERASI</span>
+          <div class="rear-cam-guides"></div>
         </div>
 
         <!-- Top Right: Live 2D Track Minimap -->
@@ -202,20 +225,43 @@ export class UiController {
         <div class="drift-banner hidden" id="hud-drift"></div>
         <div class="wrong-way hidden" id="hud-wrong-way">⚠ TERS YÖN!</div>
 
-        <!-- Bottom Center Telemetry: Digital km/h + Battery + ERS -->
-        <div class="telemetry-pod">
-          <div class="speed-readout">
-            <span class="speed-num" id="hud-speed">0</span>
-            <span class="speed-unit">KM/S</span>
-          </div>
-          <div class="energy-bars">
-            <div class="ebar-row">
-              <span>BAT <strong id="hud-batt-val">100%</strong></span>
-              <span class="regen-tag hidden" id="hud-regen">⚡ REGEN</span>
+        <!-- Bottom Center Telemetry + KSÜ ADAS Panel -->
+        <div class="bottom-cluster">
+          <div class="adas-panel" id="adas-panel">
+            <div class="adas-head">KSÜ ADAS</div>
+            <div class="adas-grid">
+              <div class="adas-chip" id="adas-bsm-l" title="Sol Kör Nokta">◀ BSM</div>
+              <div class="adas-lane" id="adas-lane-box" title="Şerit Takip (LKA)">
+                <span class="lane-rail"></span>
+                <span class="lane-dot" id="adas-lane-dot"></span>
+                <span class="lane-rail"></span>
+              </div>
+              <div class="adas-chip" id="adas-bsm-r" title="Sağ Kör Nokta">BSM ▶</div>
             </div>
-            <div class="etrack"><div class="efill batt" id="hud-batt-bar"></div></div>
-            <div class="ebar-row"><span>ERS BOOST</span></div>
-            <div class="etrack"><div class="efill ers" id="hud-ers-bar"></div></div>
+            <div class="adas-foot">
+              <span class="adas-far" id="adas-far" title="Otomatik Far">💡 FAR: OTO</span>
+              <span class="adas-sign" id="adas-sign-box">
+                <b id="adas-sign-code">120</b>
+                <small id="adas-sign-label">AÇIK</small>
+              </span>
+            </div>
+          </div>
+
+          <div class="telemetry-pod">
+            <div class="speed-readout">
+              <span class="speed-num" id="hud-speed">0</span>
+              <span class="speed-unit">KM/S</span>
+              <span class="power-unit" id="adas-power">0 kW</span>
+            </div>
+            <div class="energy-bars">
+              <div class="ebar-row">
+                <span>BAT <strong id="hud-batt-val">100%</strong> • <strong id="adas-range">100.0 km</strong></span>
+                <span class="regen-tag hidden" id="hud-regen">⚡ REGEN</span>
+              </div>
+              <div class="etrack"><div class="efill batt" id="hud-batt-bar"></div></div>
+              <div class="ebar-row"><span>ERS BOOST</span></div>
+              <div class="etrack"><div class="efill ers" id="hud-ers-bar"></div></div>
+            </div>
           </div>
         </div>
 
@@ -242,7 +288,7 @@ export class UiController {
       <div class="modal-overlay hidden" id="pause-overlay">
         <div class="modal-box">
           <h2>Yarış Duraklatıldı</h2>
-          <p class="pc-hint">PC: WASD/Oklar • Fare Sürükle 360° • B Ön Bakış • C Kamera • V Kamera Sıfırla • Space Drift • Shift ERS</p>
+          <p class="pc-hint">PC: WASD/Oklar • Fare 360° • B Ön Bakış • C Kamera • L Gece/Otomatik Far • M Geri Görüş • Space Drift • Shift ERS</p>
           <button class="start-cta" id="btn-resume" type="button">▶ Devam Et</button>
           <button class="sec-btn" id="btn-pause-restart" type="button">↻ Yeniden Başlat</button>
           <button class="ghost-btn" id="btn-pause-garage" type="button">Garaja Dön</button>
@@ -294,6 +340,19 @@ export class UiController {
     this.wrongWayEl = this.root.querySelector('#hud-wrong-way')!;
     this.muteBtn = this.root.querySelector('#btn-hud-mute')!;
     this.camBtn = this.root.querySelector('#btn-hud-cam')!;
+    this.lightBtn = this.root.querySelector('#btn-hud-light')!;
+    this.rearCamBtn = this.root.querySelector('#btn-hud-rearcam')!;
+    this.rearCamFrameEl = this.root.querySelector('#rear-cam-frame')!;
+    this.adasHeadlightEl = this.root.querySelector('#adas-far')!;
+    this.adasBsmLeftEl = this.root.querySelector('#adas-bsm-l')!;
+    this.adasBsmRightEl = this.root.querySelector('#adas-bsm-r')!;
+    this.adasLaneDotEl = this.root.querySelector('#adas-lane-dot')!;
+    this.adasLaneBoxEl = this.root.querySelector('#adas-lane-box')!;
+    this.adasSignCodeEl = this.root.querySelector('#adas-sign-code')!;
+    this.adasSignLabelEl = this.root.querySelector('#adas-sign-label')!;
+    this.adasSignBoxEl = this.root.querySelector('#adas-sign-box')!;
+    this.adasRangeEl = this.root.querySelector('#adas-range')!;
+    this.adasPowerEl = this.root.querySelector('#adas-power')!;
     this.touchControlsEl = this.root.querySelector('#touch-controls')!;
     this.minimapCanvas = this.root.querySelector('#minimap-canvas')!;
     this.minimapCtx = this.minimapCanvas.getContext('2d')!;
@@ -319,6 +378,8 @@ export class UiController {
     this.root.querySelector('#btn-garage-mute')?.addEventListener('click', () => this.handlers.onToggleMute());
     this.root.querySelector('#btn-hud-pause')?.addEventListener('click', () => this.handlers.onPause());
     this.root.querySelector('#btn-hud-cam')?.addEventListener('click', () => this.handlers.onToggleCamera());
+    this.root.querySelector('#btn-hud-light')?.addEventListener('click', () => this.handlers.onToggleLighting());
+    this.root.querySelector('#btn-hud-rearcam')?.addEventListener('click', () => this.handlers.onToggleRearCam());
     this.root.querySelector('#btn-hud-respawn')?.addEventListener('click', () => this.handlers.onRespawn());
     this.root.querySelector('#btn-hud-mute')?.addEventListener('click', () => this.handlers.onToggleMute());
     this.root.querySelector('#btn-resume')?.addEventListener('click', () => this.handlers.onResume());
@@ -461,6 +522,31 @@ export class UiController {
           : snap.cameraMode === 'front'
           ? '🔄 Ön Bakış'
           : '👁 Kaput';
+
+      // KSÜ ADAS Telemetry & Controls Update
+      const adas = snap.adas;
+      this.lightBtn.textContent = adas.lightingMode === 'night' ? '🌙 Gece' : '☀ Gün';
+      this.rearCamBtn.classList.toggle('active-toggle', adas.rearCamEnabled);
+      this.rearCamFrameEl.classList.toggle('hidden', !adas.rearCamEnabled);
+
+      this.adasHeadlightEl.textContent = adas.autoHeadlightsOn ? '💡 FAR: AÇIK' : '💡 FAR: OTO';
+      this.adasHeadlightEl.classList.toggle('on', adas.autoHeadlightsOn);
+
+      this.adasBsmLeftEl.classList.toggle('alert', adas.blindSpotLeft);
+      this.adasBsmRightEl.classList.toggle('alert', adas.blindSpotRight);
+
+      const dotPct = 50 + adas.laneOffsetNorm * 38;
+      this.adasLaneDotEl.style.left = `${Math.max(10, Math.min(90, dotPct))}%`;
+      this.adasLaneBoxEl.classList.toggle('warn', adas.laneWarning !== 'ok');
+
+      this.adasSignCodeEl.textContent = adas.trafficSign.code;
+      this.adasSignLabelEl.textContent = adas.trafficSign.label;
+      this.adasSignBoxEl.dataset.severity = adas.trafficSign.severity;
+
+      this.adasRangeEl.textContent = `${adas.rangeKm.toFixed(1)} km`;
+      this.adasPowerEl.textContent =
+        adas.powerKw < 0 ? `${adas.powerKw} kW ⚡` : `+${adas.powerKw} kW`;
+      this.adasPowerEl.classList.toggle('regen', adas.powerKw < 0);
 
       if (snap.mode === 'championship') {
         this.posEl.textContent = `${snap.position}/${snap.totalRacers}`;

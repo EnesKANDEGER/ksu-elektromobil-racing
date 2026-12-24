@@ -99,35 +99,40 @@ function makeVolumetricCloudTexture(): THREE.CanvasTexture {
  */
 export function createOutdoorEnvironment(
   renderer: THREE.WebGLRenderer,
-  trackId: 'avsar' | 'ahirdagi' | 'menzelet'
+  trackId: 'avsar' | 'ahirdagi' | 'menzelet',
+  lightingMode: 'sunset' | 'night' = 'sunset'
 ): OutdoorAtmosphere {
-  const elevationDeg = trackId === 'menzelet' ? 25 : trackId === 'ahirdagi' ? 21 : 22;
+  const isNight = lightingMode === 'night';
+  const elevationDeg = isNight ? 5 : trackId === 'menzelet' ? 25 : trackId === 'ahirdagi' ? 21 : 22;
   const azimuthDeg = trackId === 'menzelet' ? 142 : 124;
 
   const phi = THREE.MathUtils.degToRad(90 - elevationDeg);
   const theta = THREE.MathUtils.degToRad(azimuthDeg);
   const sunDirection = new THREE.Vector3().setFromSphericalCoords(1, phi, theta).normalize();
 
-  const zenithColor =
-    trackId === 'menzelet'
-      ? new THREE.Color('#134e9c')
-      : trackId === 'ahirdagi'
-      ? new THREE.Color('#18488a')
-      : new THREE.Color('#19529e');
-  const midSkyColor =
-    trackId === 'menzelet'
-      ? new THREE.Color('#3b88d6')
-      : trackId === 'ahirdagi'
-      ? new THREE.Color('#4784c6')
-      : new THREE.Color('#4685cb');
-  const horizonColor =
-    trackId === 'menzelet'
-      ? new THREE.Color('#d2e4f0')
-      : trackId === 'ahirdagi'
-      ? new THREE.Color('#d7d9dc')
-      : new THREE.Color('#e6d2b6');
-  const sunGlowColor = new THREE.Color('#ffcf86');
-  const groundColor = new THREE.Color('#3c4832');
+  const zenithColor = isNight
+    ? new THREE.Color('#060b18')
+    : trackId === 'menzelet'
+    ? new THREE.Color('#134e9c')
+    : trackId === 'ahirdagi'
+    ? new THREE.Color('#18488a')
+    : new THREE.Color('#19529e');
+  const midSkyColor = isNight
+    ? new THREE.Color('#0d1b34')
+    : trackId === 'menzelet'
+    ? new THREE.Color('#3b88d6')
+    : trackId === 'ahirdagi'
+    ? new THREE.Color('#4784c6')
+    : new THREE.Color('#4685cb');
+  const horizonColor = isNight
+    ? new THREE.Color('#182744')
+    : trackId === 'menzelet'
+    ? new THREE.Color('#d2e4f0')
+    : trackId === 'ahirdagi'
+    ? new THREE.Color('#d7d9dc')
+    : new THREE.Color('#e6d2b6');
+  const sunGlowColor = isNight ? new THREE.Color('#3b82f6') : new THREE.Color('#ffcf86');
+  const groundColor = isNight ? new THREE.Color('#090d14') : new THREE.Color('#3c4832');
 
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
