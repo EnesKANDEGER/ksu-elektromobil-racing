@@ -1,17 +1,14 @@
 import * as THREE from 'three';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 
 export interface OutdoorAtmosphere {
   envMap: THREE.Texture;
-  sky: Sky;
+  sky: THREE.Mesh;
   cloudDome: THREE.Mesh;
   sunDirection: THREE.Vector3;
 }
 
 /**
- * Generates a high-contrast Gran Turismo 7-style Motorsport Showroom IBL environment map:
- * Crisp overhead linear softbox light banks, subtle architectural horizon bounce,
- * and warm-amber / cool-steel side reflections for mirror-gloss black car paint.
+ * High-contrast Gran Turismo 7 Motorsport Showroom IBL
  */
 export function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -22,18 +19,16 @@ export function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Te
   c.height = 512;
   const ctx = c.getContext('2d')!;
 
-  // Architectural dark charcoal showroom studio gradient
   const bg = ctx.createLinearGradient(0, 0, 0, 512);
-  bg.addColorStop(0.0, '#141923');
-  bg.addColorStop(0.36, '#1e2636');
-  bg.addColorStop(0.49, '#2b3342');
+  bg.addColorStop(0.0, '#141a26');
+  bg.addColorStop(0.36, '#1f293b');
+  bg.addColorStop(0.49, '#2b3547');
   bg.addColorStop(0.51, '#0b0e14');
   bg.addColorStop(0.75, '#07090d');
   bg.addColorStop(1.0, '#040508');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 1024, 512);
 
-  // Sharp overhead photographic studio softboxes (create razor-clean white reflections along hood & roof!)
   const drawSoftbox = (x: number, y: number, w: number, h: number, core = '#ffffff', glow = 'rgba(224,242,254,0.35)') => {
     ctx.fillStyle = glow;
     ctx.fillRect(x - 14, y - 10, w + 28, h + 20);
@@ -43,24 +38,8 @@ export function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Te
   drawSoftbox(110, 42, 310, 36, '#ffffff', 'rgba(241,245,249,0.45)');
   drawSoftbox(600, 42, 310, 36, '#ffffff', 'rgba(241,245,249,0.45)');
   drawSoftbox(320, 112, 384, 22, '#f0f9ff', 'rgba(186,230,253,0.3)');
-
-  // Architectural wall horizon LED ribbons
   drawSoftbox(36, 226, 220, 10, '#fff7ed', 'rgba(255,107,0,0.45)');
   drawSoftbox(768, 226, 220, 10, '#e0f2fe', 'rgba(56,189,248,0.45)');
-
-  // Warm motorsport orange key rim accent on left
-  const orangeGlow = ctx.createRadialGradient(140, 210, 8, 140, 210, 120);
-  orangeGlow.addColorStop(0, 'rgba(255, 115, 25, 0.85)');
-  orangeGlow.addColorStop(1, 'rgba(255, 115, 25, 0)');
-  ctx.fillStyle = orangeGlow;
-  ctx.fillRect(20, 90, 240, 240);
-
-  // Cool architectural skylight accent on right
-  const cyanGlow = ctx.createRadialGradient(880, 200, 8, 880, 200, 120);
-  cyanGlow.addColorStop(0, 'rgba(125, 211, 252, 0.65)');
-  cyanGlow.addColorStop(1, 'rgba(125, 211, 252, 0)');
-  ctx.fillStyle = cyanGlow;
-  ctx.fillRect(760, 80, 240, 240);
 
   const equirect = new THREE.CanvasTexture(c);
   equirect.mapping = THREE.EquirectangularReflectionMapping;
@@ -72,9 +51,8 @@ export function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Te
   return envRT.texture;
 }
 
-/** Procedural soft backlit FBM cumulus cloud texture for overhead atmospheric cloud dome */
 function makeVolumetricCloudTexture(): THREE.CanvasTexture {
-  const S = 512;
+  const S = 1024;
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
@@ -87,19 +65,19 @@ function makeVolumetricCloudTexture(): THREE.CanvasTexture {
     return seed / 4294967296;
   };
 
-  // Paint soft layered Mediterranean cumulus banks with sunlit warm edges
-  for (let bank = 0; bank < 36; bank++) {
+  for (let bank = 0; bank < 48; bank++) {
     const cx = rand() * S;
-    const cy = 60 + rand() * (S - 120);
-    const puffs = 5 + Math.floor(rand() * 6);
+    const cy = 90 + rand() * (S - 200);
+    const puffs = 6 + Math.floor(rand() * 7);
     for (let p = 0; p < puffs; p++) {
-      const px = cx + (rand() - 0.5) * 95;
-      const py = cy + (rand() - 0.5) * 28;
-      const r = 18 + rand() * 38;
+      const px = cx + (rand() - 0.5) * 160;
+      const py = cy + (rand() - 0.5) * 44;
+      const r = 28 + rand() * 58;
+      // Soft backlit sunlit cloud top + cooler slate-blue underside
       const g = ctx.createRadialGradient(px - r * 0.2, py - r * 0.25, r * 0.1, px, py, r);
-      g.addColorStop(0, 'rgba(255, 250, 240, 0.34)');
-      g.addColorStop(0.5, 'rgba(248, 236, 220, 0.18)');
-      g.addColorStop(1, 'rgba(240, 228, 214, 0.0)');
+      g.addColorStop(0, 'rgba(255, 248, 236, 0.44)');
+      g.addColorStop(0.55, 'rgba(235, 232, 236, 0.22)');
+      g.addColorStop(1, 'rgba(210, 218, 232, 0.0)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
@@ -115,66 +93,118 @@ function makeVolumetricCloudTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Physically-Based Preetham/Rayleigh/Mie Atmospheric Sky Shader (Golden Hour Mediterranean Sun!)
- * Generates TRUE HDR PMREM environment reflections directly from the physical Sky + Sun scene
- * so car clearcoat, glass windows, and asphalt tire tracks reflect authentic golden sunlight!
+ * Exposure-Balanced Mediterranean Golden Hour Atmospheric Sky Shader (Forza Horizon style!)
+ * Rich deep azure zenith -> crisp cerulean mid-sky -> warm golden-amber horizon + crisp sun disc,
+ * carefully balanced in [0..0.92] luminance (except solar core) so UnrealBloomPass NEVER washes out the sky!
  */
 export function createOutdoorEnvironment(
   renderer: THREE.WebGLRenderer,
   trackId: 'avsar' | 'ahirdagi' | 'menzelet'
 ): OutdoorAtmosphere {
-  const sky = new Sky();
-  sky.scale.setScalar(1600);
-
-  const uniforms = sky.material.uniforms;
-  // Golden late-afternoon Mediterranean sun (like Forza Horizon!)
-  const elevationDeg = trackId === 'menzelet' ? 23 : trackId === 'ahirdagi' ? 18 : 20;
-  const azimuthDeg = trackId === 'menzelet' ? 140 : 128;
-
-  uniforms['turbidity'].value = trackId === 'ahirdagi' ? 3.8 : 4.8;
-  uniforms['rayleigh'].value = trackId === 'menzelet' ? 1.6 : 1.95;
-  uniforms['mieCoefficient'].value = 0.0055;
-  uniforms['mieDirectionalG'].value = 0.86;
+  const elevationDeg = trackId === 'menzelet' ? 25 : trackId === 'ahirdagi' ? 21 : 22;
+  const azimuthDeg = trackId === 'menzelet' ? 142 : 124;
 
   const phi = THREE.MathUtils.degToRad(90 - elevationDeg);
   const theta = THREE.MathUtils.degToRad(azimuthDeg);
   const sunDirection = new THREE.Vector3().setFromSphericalCoords(1, phi, theta).normalize();
-  uniforms['sunPosition'].value.copy(sunDirection);
 
-  // Bake real HDR IBL cubemap directly from the physical Sky shader + grounded lower hemisphere bounce!
+  const zenithColor =
+    trackId === 'menzelet'
+      ? new THREE.Color('#134e9c')
+      : trackId === 'ahirdagi'
+      ? new THREE.Color('#18488a')
+      : new THREE.Color('#19529e');
+  const midSkyColor =
+    trackId === 'menzelet'
+      ? new THREE.Color('#3b88d6')
+      : trackId === 'ahirdagi'
+      ? new THREE.Color('#4784c6')
+      : new THREE.Color('#4685cb');
+  const horizonColor =
+    trackId === 'menzelet'
+      ? new THREE.Color('#d2e4f0')
+      : trackId === 'ahirdagi'
+      ? new THREE.Color('#d7d9dc')
+      : new THREE.Color('#e6d2b6');
+  const sunGlowColor = new THREE.Color('#ffcf86');
+  const groundColor = new THREE.Color('#3c4832');
+
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uSunDir: { value: sunDirection.clone() },
+      uZenith: { value: zenithColor },
+      uMidSky: { value: midSkyColor },
+      uHorizon: { value: horizonColor },
+      uSunGlow: { value: sunGlowColor },
+      uGround: { value: groundColor },
+    },
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uSunDir;
+      uniform vec3 uZenith;
+      uniform vec3 uMidSky;
+      uniform vec3 uHorizon;
+      uniform vec3 uSunGlow;
+      uniform vec3 uGround;
+      varying vec3 vWorldDir;
+
+      void main() {
+        vec3 dir = normalize(vWorldDir);
+        float h = dir.y;
+
+        vec3 col;
+        if (h >= 0.0) {
+          float t1 = smoothstep(0.0, 0.24, h);
+          float t2 = smoothstep(0.18, 0.85, h);
+          col = mix(uHorizon, uMidSky, t1);
+          col = mix(col, uZenith, t2);
+        } else {
+          col = mix(uHorizon, uGround, smoothstep(0.0, -0.25, h));
+        }
+
+        // Physical Mie forward-scattering golden glow around the sun
+        float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
+        float wideHalo = pow(sunDot, 5.0) * 0.28 * (1.0 - smoothstep(0.0, 0.65, max(0.0, h)));
+        float tightHalo = pow(sunDot, 64.0) * 0.42;
+        float sunDisc = smoothstep(0.9986, 0.9994, sunDot) * 1.15;
+
+        col += uSunGlow * (wideHalo + tightHalo) + vec3(1.0, 0.94, 0.82) * sunDisc;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 36, 24), skyMat);
+
+  // Bake true crisp IBL cubemap directly from this calibrated Sky shader!
   const iblScene = new THREE.Scene();
-  const iblSky = new Sky();
-  iblSky.scale.setScalar(100);
-  iblSky.material.uniforms['turbidity'].value = uniforms['turbidity'].value;
-  iblSky.material.uniforms['rayleigh'].value = uniforms['rayleigh'].value;
-  iblSky.material.uniforms['mieCoefficient'].value = uniforms['mieCoefficient'].value;
-  iblSky.material.uniforms['mieDirectionalG'].value = uniforms['mieDirectionalG'].value;
-  iblSky.material.uniforms['sunPosition'].value.copy(sunDirection);
+  const iblSky = new THREE.Mesh(new THREE.SphereGeometry(80, 32, 20), skyMat);
   iblScene.add(iblSky);
 
-  const groundBounce = new THREE.Mesh(
-    new THREE.CircleGeometry(95, 32),
-    new THREE.MeshBasicMaterial({ color: trackId === 'menzelet' ? 0x3b5868 : 0x454c3b })
-  );
-  groundBounce.rotation.x = -Math.PI / 2;
-  groundBounce.position.y = -2;
-  iblScene.add(groundBounce);
-
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envRT = pmrem.fromScene(iblScene, 0.035);
+  const envRT = pmrem.fromScene(iblScene, 0.03);
   pmrem.dispose();
 
-  // High-altitude sunlit cloud canopy dome
   const cloudTex = makeVolumetricCloudTexture();
   const cloudDome = new THREE.Mesh(
-    new THREE.SphereGeometry(760, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.46),
+    new THREE.SphereGeometry(820, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.45),
     new THREE.MeshBasicMaterial({
       map: cloudTex,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.78,
       side: THREE.BackSide,
       depthWrite: false,
-      fog: true,
+      fog: false,
     })
   );
 

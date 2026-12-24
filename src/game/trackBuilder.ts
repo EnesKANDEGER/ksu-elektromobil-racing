@@ -11,6 +11,7 @@ import {
   makeArchitecturalFacadePbr,
   makeAsphaltPbrTextures,
   makeBarkTexture,
+  makeCheckeredLineTexture,
   makeChevronSignTexture,
   makeGrassTuftTexture,
   makeGroundTexture,
@@ -79,47 +80,88 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
   const totalLength = accumDist + rawPts[SAMPLE_COUNT - 1].distanceTo(rawPts[0]);
   const halfWidth = spec.roadWidth * 0.5;
 
-  // 1. Ground Terrain Apron + Detail-Bumped 1:1 Real Satellite Ground Orthoplane for Avşar
+  // 1. Rich Crisp Mediterranean Campus Lawn & Earth Terrain (Zero Blurry Pixels!)
+  // Every landmark, road, building, parking lot & 450 trees sit at their EXACT 1:1 KSÜ Avşar satellite coordinates!
   const microDetailTex = makeMicroTerrainDetailTexture();
   const groundTex = makeGroundTexture(
-    spec.id === 'avsar' ? '#5c6648' : spec.id === 'ahirdagi' ? '#4a573e' : '#766e50',
-    spec.id === 'avsar' ? 'rgba(68,82,46,0.42)' : 'rgba(54,64,42,0.44)'
+    spec.id === 'avsar' ? '#4d6138' : spec.id === 'ahirdagi' ? '#445338' : '#6c6848',
+    spec.id === 'avsar' ? 'rgba(62,78,42,0.5)' : 'rgba(48,60,36,0.48)'
   );
   const outerGround = new THREE.Mesh(
     new THREE.PlaneGeometry(1800, 1800),
     new THREE.MeshStandardMaterial({
       map: groundTex,
       bumpMap: microDetailTex,
-      bumpScale: 0.3,
-      roughness: 0.95,
+      bumpScale: 0.25,
+      roughness: 0.94,
       metalness: 0.02,
     })
   );
   outerGround.rotation.x = -Math.PI / 2;
-  outerGround.position.y = -0.24;
+  outerGround.position.y = -0.14;
   outerGround.receiveShadow = true;
   group.add(outerGround);
 
+  // Subtle lush manicured lawn patches & stone plazas aligned 1:1 with KSÜ Avşar Campus zones
   if (spec.id === 'avsar') {
-    const loader = new THREE.TextureLoader();
-    const satTex = loader.load('./maps/avsar-satellite.jpg');
-    satTex.colorSpace = THREE.SRGBColorSpace;
-    satTex.anisotropy = 8;
-
-    const satPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(AVSAR_WORLD_WIDTH, AVSAR_WORLD_HEIGHT),
-      new THREE.MeshStandardMaterial({
-        map: satTex,
-        bumpMap: microDetailTex,
-        bumpScale: 0.38,
-        roughness: 0.93,
-        metalness: 0.02,
-      })
+    const lawnMat = new THREE.MeshStandardMaterial({
+      map: makeGroundTexture('#3f5d2f', 'rgba(54,84,38,0.45)'),
+      bumpMap: microDetailTex,
+      bumpScale: 0.18,
+      roughness: 0.92,
+    });
+    const innerCampusLawn = new THREE.Mesh(
+      new THREE.PlaneGeometry(AVSAR_WORLD_WIDTH * 0.96, AVSAR_WORLD_HEIGHT * 0.92),
+      lawnMat
     );
-    satPlane.rotation.x = -Math.PI / 2;
-    satPlane.position.set(0, -0.04, 0);
-    satPlane.receiveShadow = true;
-    group.add(satPlane);
+    innerCampusLawn.rotation.x = -Math.PI / 2;
+    innerCampusLawn.position.set(0, -0.06, 0);
+    innerCampusLawn.receiveShadow = true;
+    group.add(innerCampusLawn);
+
+    // Crisp Stone Plazas, Concrete Courtyards & Dark Tarmac Campus Parking Lots (1:1 satellite layout!)
+    const plazaMat = new THREE.MeshStandardMaterial({
+      color: 0xbcb8ae,
+      bumpMap: microDetailTex,
+      bumpScale: 0.15,
+      roughness: 0.86,
+    });
+    const tarmacLotMat = new THREE.MeshStandardMaterial({
+      color: 0x323740,
+      bumpMap: microDetailTex,
+      bumpScale: 0.16,
+      roughness: 0.8,
+    });
+
+    const pavedAreas: Array<[number, number, number, number, 'plaza' | 'lot']> = [
+      [-196, 20, 74, 24, 'lot'], // SW Campus Parking Lot
+      [2, -96, 68, 22, 'lot'], // North Ziraat Parking Lot
+      [164, 30, 52, 26, 'lot'], // SE Rektörlük Parking Lot
+      [114, 28, 48, 28, 'plaza'], // Central Ceremonial Plaza
+      [68, -22, 92, 68, 'plaza'], // 3 Parallel Faculty Courtyard Esplanade
+      [-60, -28, 72, 64, 'plaza'], // Kültür Merkezi & Camii Stone Courtyard
+      [176, -32, 64, 52, 'plaza'], // Rektörlük Entrance Plaza
+    ];
+    for (const [px, pz, pw, pd, kind] of pavedAreas) {
+      const pMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(pw, pd),
+        kind === 'plaza' ? plazaMat : tarmacLotMat
+      );
+      pMesh.rotation.x = -Math.PI / 2;
+      pMesh.position.set(px, -0.02, pz);
+      pMesh.receiveShadow = true;
+      group.add(pMesh);
+    }
+
+    // Semicircular terraced garden behind KSÜ İlahiyat Fakültesi (exact satellite feature!)
+    const ilahiyatGarden = new THREE.Mesh(
+      new THREE.CircleGeometry(21, 32),
+      new THREE.MeshStandardMaterial({ color: 0x3c6630, roughness: 0.92 })
+    );
+    ilahiyatGarden.rotation.x = -Math.PI / 2;
+    ilahiyatGarden.position.set(-71, -0.01, 74);
+    ilahiyatGarden.receiveShadow = true;
+    group.add(ilahiyatGarden);
   }
 
   // 2. 360° Natural Sculpted Kahramanmaraş & Ahır Dağı Horizon Mountain Range
@@ -152,8 +194,9 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
 
       if (i < SAMPLE_COUNT) {
         const base = i * 2;
-        indices.push(base, base + 2, base + 1);
-        indices.push(base + 1, base + 2, base + 3);
+        // CRITICAL: Counter-clockwise winding viewed from +Y so face normals point UP (+Y) and never backface-cull!
+        indices.push(base, base + 1, base + 2);
+        indices.push(base + 1, base + 3, base + 2);
       }
     }
 
@@ -169,7 +212,7 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
   const asphaltMat = new THREE.MeshStandardMaterial({
     map: asphaltPbr.map,
     normalMap: asphaltPbr.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
+    normalScale: new THREE.Vector2(0.24, 0.24),
     roughnessMap: asphaltPbr.roughnessMap,
     roughness: 1.0,
     metalness: 0.08,
@@ -244,8 +287,44 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
     }
   }
 
-  // 4. Real 3D Galvanized Steel Armco Guardrails (Beam + I-Posts + Reflective Studs) + Apex Tire Stacks + Lamps!
-  const guardrailBeams: THREE.Matrix4[] = [];
+  // Continuous Seamless 3D Galvanized Steel W-Beam Armco Guardrails (Zero Gaps!)
+  const buildGuardrailStrip = (side: number): THREE.BufferGeometry => {
+    const positions: number[] = [];
+    const indices: number[] = [];
+    const offset = side * (halfWidth + 2.0);
+    for (let i = 0; i <= SAMPLE_COUNT; i++) {
+      const s = samples[i % SAMPLE_COUNT];
+      const p = s.pos.clone().addScaledVector(s.right, offset);
+      positions.push(p.x, p.y + 0.46, p.z, p.x, p.y + 0.82, p.z);
+      if (i < SAMPLE_COUNT) {
+        const base = i * 2;
+        if (side > 0) {
+          indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+        } else {
+          indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const armcoMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    metalness: 0.78,
+    roughness: 0.3,
+    envMapIntensity: 1.45,
+    side: THREE.DoubleSide,
+  });
+  group.add(
+    new THREE.Mesh(buildGuardrailStrip(-1), armcoMat),
+    new THREE.Mesh(buildGuardrailStrip(1), armcoMat)
+  );
+
+  // 4. Instanced Steel Guardrail Posts, Reflective Cat's-Eye Studs, Apex Tire Stacks, Lamps & Chevrons
   const guardrailPosts: THREE.Matrix4[] = [];
   const reflectorStuds: THREE.Matrix4[] = [];
   const tireWallM: THREE.Matrix4[] = [];
@@ -261,22 +340,15 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
     const yaw = Math.atan2(s.tangent.x, s.tangent.z);
 
     for (const side of [-1, 1]) {
-      const p = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 1.95));
-      dummy.position.set(p.x, p.y + 0.62, p.z);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      guardrailBeams.push(dummy.matrix.clone());
-
-      // Steel support I-post every 6 samples
       if (i % 6 === 0) {
-        const pp = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 2.08));
-        dummy.position.set(pp.x, pp.y + 0.38, pp.z);
+        const pp = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 2.1));
+        dummy.position.set(pp.x, pp.y + 0.42, pp.z);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         guardrailPosts.push(dummy.matrix.clone());
 
-        // Reflective orange/white cat's-eye road delineator on top of rail
-        const rp = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 1.88));
+        const rp = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 1.92));
         dummy.position.set(rp.x, rp.y + 0.66, rp.z);
         dummy.updateMatrix();
         reflectorStuds.push(dummy.matrix.clone());
@@ -330,23 +402,8 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
     }
   }
 
-  // Galvanized W-beam steel Armco guardrail
-  const armcoMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
-    metalness: 0.76,
-    roughness: 0.32,
-    envMapIntensity: 1.4,
-  });
-  const armcoMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.14, 0.34, 3.65),
-    armcoMat,
-    guardrailBeams.length
-  );
-  guardrailBeams.forEach((m, idx) => armcoMesh.setMatrixAt(idx, m));
-  armcoMesh.instanceMatrix.needsUpdate = true;
-
   const postMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.14, 0.85, 0.14),
+    new THREE.BoxGeometry(0.14, 0.88, 0.14),
     new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.5 }),
     guardrailPosts.length
   );
@@ -360,7 +417,7 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
   );
   reflectorStuds.forEach((m, idx) => refMesh.setMatrixAt(idx, m));
   refMesh.instanceMatrix.needsUpdate = true;
-  group.add(armcoMesh, postMesh, refMesh);
+  group.add(postMesh, refMesh);
 
   if (tireWallM.length > 0) {
     const tireBarrierMesh = new THREE.InstancedMesh(
@@ -474,30 +531,34 @@ function buildStartFinishComplex(
   banner.position.set(0, 7.0, 0);
   archGroup.add(banner);
 
-  // 5 F1-style LED Start Light Pods
+  // 5 F1-style LED Start Light Pods facing both approaching & starting drivers!
   for (let l = -2; l <= 2; l++) {
-    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.26, 14), gantryMat);
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.28, 16), gantryMat);
     pod.rotation.x = Math.PI / 2;
-    pod.position.set(l * 1.05, 5.5, 0.35);
-    const lens = new THREE.Mesh(
-      new THREE.CircleGeometry(0.16, 14),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.9, 0.22, 0.12) })
-    );
-    lens.position.set(l * 1.05, 5.5, 0.49);
-    archGroup.add(pod, lens);
+    pod.position.set(l * 1.05, 5.5, 0);
+    const lensMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(2.1, 0.22, 0.12),
+      side: THREE.DoubleSide,
+    });
+    const lensBack = new THREE.Mesh(new THREE.CircleGeometry(0.16, 16), lensMat);
+    lensBack.position.set(l * 1.05, 5.5, -0.15);
+    const lensFront = new THREE.Mesh(new THREE.CircleGeometry(0.16, 16), lensMat);
+    lensFront.position.set(l * 1.05, 5.5, 0.15);
+    archGroup.add(pod, lensBack, lensFront);
   }
 
   const startLine = new THREE.Mesh(
-    new THREE.PlaneGeometry(spec.roadWidth - 0.6, 2.3),
-    new THREE.MeshBasicMaterial({ map: makeKerbTexture() })
+    new THREE.PlaneGeometry(spec.roadWidth - 0.5, 2.0),
+    new THREE.MeshStandardMaterial({ map: makeCheckeredLineTexture(), roughness: 0.72 })
   );
   startLine.rotation.x = -Math.PI / 2;
   startLine.position.set(0, 0.095, 0);
   archGroup.add(startLine);
 
-  // Shaded Motorsport Spectator Grandstand
+  // Shaded Motorsport Spectator Grandstand on open North lawn side (zero building overlap!)
   const standGroup = new THREE.Group();
-  standGroup.position.set(-(halfWidth + 9.8), 0, -4);
+  standGroup.position.set(halfWidth + 11.2, 0, -14);
+  standGroup.rotation.y = Math.PI;
   const concreteMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.84 });
   const seatOrange = new THREE.MeshStandardMaterial({ color: 0xff5a00, roughness: 0.5 });
   const seatNavy = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
@@ -528,23 +589,23 @@ function buildStartFinishComplex(
   }
   archGroup.add(standGroup);
 
-  // Motorsport Paddock Canopies + Turkish & KSÜ Flags!
+  // Motorsport Paddock Canopies + Turkish & KSÜ Flags along open North straight!
   const tentColors = [0xff5a00, 0xf8fafc, 0x0ea5e9];
   for (let t = 0; t < 3; t++) {
-    const tx = halfWidth + 7.4;
-    const tz = -12 + t * 11;
+    const tx = halfWidth + 7.6;
+    const tz = 10 + t * 10.5;
     const tentTop = new THREE.Mesh(
-      new THREE.ConeGeometry(3.6, 1.8, 4),
+      new THREE.ConeGeometry(3.4, 1.7, 4),
       new THREE.MeshStandardMaterial({ color: tentColors[t], roughness: 0.5 })
     );
     tentTop.rotation.y = Math.PI / 4;
-    tentTop.position.set(tx, 3.5, tz);
+    tentTop.position.set(tx, 3.4, tz);
     tentTop.castShadow = true;
     archGroup.add(tentTop);
-    for (const dx of [-2.1, 2.1]) {
-      for (const dz of [-2.1, 2.1]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), gantryMat);
-        leg.position.set(tx + dx, 1.3, tz + dz);
+    for (const dx of [-2.0, 2.0]) {
+      for (const dz of [-2.0, 2.0]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.55, 6), gantryMat);
+        leg.position.set(tx + dx, 1.27, tz + dz);
         archGroup.add(leg);
       }
     }

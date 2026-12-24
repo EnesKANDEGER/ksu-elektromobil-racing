@@ -430,7 +430,7 @@ export function makeAsphaltPbrTextures(): {
 
   const map = toTexture(c, 1, 1, true);
   map.wrapS = THREE.ClampToEdgeWrapping;
-  const normalMap = heightCanvasToNormalTexture(hc, 2.2, 1, 1);
+  const normalMap = heightCanvasToNormalTexture(hc, 1.05, 1, 1);
   normalMap.wrapS = THREE.ClampToEdgeWrapping;
   const roughnessMap = toTexture(rc, 1, 1, false);
   roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
@@ -791,6 +791,19 @@ export function makeKerbTexture(): THREE.CanvasTexture {
     ctx.fillRect(0, y, 64, 64);
     ctx.fillStyle = 'rgba(0,0,0,0.14)';
     ctx.fillRect(0, y + 60, 64, 4);
+  }
+  return toTexture(c, 1, 1, true);
+}
+
+/** Crisp Black & White Motorsport Checkered Start/Finish Grid Line Texture */
+export function makeCheckeredLineTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 64);
+  const sq = 32;
+  for (let y = 0; y < 64; y += sq) {
+    for (let x = 0; x < 512; x += sq) {
+      ctx.fillStyle = ((x / sq + y / sq) % 2 === 0) ? '#f8fafc' : '#11151d';
+      ctx.fillRect(x, y, sq, sq);
+    }
   }
   return toTexture(c, 1, 1, true);
 }

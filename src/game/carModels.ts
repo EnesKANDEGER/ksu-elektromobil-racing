@@ -709,71 +709,62 @@ function buildKsu20HeroCar(): CarVisualRig {
   canopyMesh.position.y = 0.012;
   bodyGroup.add(canopyMesh);
 
+  // Flush brushed-silver chrome A-pillar moldings hugging the exact curved windshield & roof side contour!
   for (const s of [-1, 1]) {
     const aPillarCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(s * 0.72, 0.9, 0.86),
-      new THREE.Vector3(s * 0.66, 1.14, 0.5),
-      new THREE.Vector3(s * 0.55, 1.34, 0.1),
-      new THREE.Vector3(s * 0.52, 1.39, -0.35),
-      new THREE.Vector3(s * 0.57, 1.27, -0.88),
+      new THREE.Vector3(s * 0.66, 0.89, 0.82),
+      new THREE.Vector3(s * 0.58, 1.07, 0.48),
+      new THREE.Vector3(s * 0.46, 1.24, 0.08),
+      new THREE.Vector3(s * 0.43, 1.29, -0.35),
+      new THREE.Vector3(s * 0.48, 1.18, -0.88),
     ]);
     bodyGroup.add(
-      new THREE.Mesh(new THREE.TubeGeometry(aPillarCurve, 36, 0.016, 10, false), brushedSilverMat)
+      new THREE.Mesh(new THREE.TubeGeometry(aPillarCurve, 36, 0.014, 10, false), brushedSilverMat)
     );
   }
 
-  // 3. Detailed Interior Cockpit
+  // 3. Detailed Interior Cockpit (cleanly tucked INSIDE the glass canopy - zero roof clipping!)
   const sunStrip = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.92, 0.22),
+    new THREE.PlaneGeometry(0.76, 0.16),
     new THREE.MeshBasicMaterial({
       map: makeWindshieldStripTexture(),
       transparent: true,
       side: THREE.DoubleSide,
     })
   );
-  sunStrip.position.set(0, 1.26, 0.34);
+  sunStrip.position.set(0, 1.18, 0.36);
   sunStrip.rotation.x = -0.68;
   bodyGroup.add(sunStrip);
 
   const interiorMirror = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.055, 0.055, 0.026, 20),
+    new THREE.CylinderGeometry(0.042, 0.042, 0.022, 18),
     new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.28, metalness: 0.2 })
   );
   interiorMirror.rotation.x = Math.PI / 2;
-  interiorMirror.position.set(0.08, 1.21, 0.32);
+  interiorMirror.position.set(0.06, 1.13, 0.34);
   bodyGroup.add(interiorMirror);
 
   const cageMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.36, metalness: 0.8 });
-  const mainHoop = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.023, 12, 28, Math.PI), cageMat);
-  mainHoop.position.set(0, 0.86, -0.45);
+  const mainHoop = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.02, 12, 28, Math.PI), cageMat);
+  mainHoop.position.set(0, 0.82, -0.42);
   bodyGroup.add(mainHoop);
 
-  for (const s of [-1, 1]) {
-    const frontBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.86, 12), cageMat);
-    frontBar.position.set(s * 0.44, 1.1, 0.16);
-    frontBar.rotation.x = 0.88;
-    const rearBrace = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.75, 12), cageMat);
-    rearBrace.position.set(s * 0.36, 1.04, -0.82);
-    rearBrace.rotation.x = -0.78;
-    bodyGroup.add(frontBar, rearBrace);
-  }
-
   const seatMat = new THREE.MeshStandardMaterial({ color: 0x1a202c, roughness: 0.82 });
-  const seatBack = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.36, 8, 16), seatMat);
+  const seatBack = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.32, 8, 16), seatMat);
   seatBack.scale.set(1.05, 1.0, 0.34);
-  seatBack.position.set(0, 0.92, -0.34);
+  seatBack.position.set(0, 0.88, -0.34);
   seatBack.rotation.x = -0.18;
-  const headrest = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.08, 8, 14), orangeTrimMat);
+  const headrest = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.07, 8, 14), orangeTrimMat);
   headrest.scale.set(1.1, 1, 0.55);
-  headrest.position.set(0, 1.22, -0.39);
-  const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.022, 12, 26), carbonMat);
-  steerWheel.position.set(0, 0.95, 0.32);
+  headrest.position.set(0, 1.15, -0.39);
+  const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.02, 12, 26), carbonMat);
+  steerWheel.position.set(0, 0.92, 0.32);
   steerWheel.rotation.x = 0.34;
   const dashScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.32, 0.11),
+    new THREE.PlaneGeometry(0.3, 0.1),
     new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.4, 1.5, 2.2) })
   );
-  dashScreen.position.set(0, 0.96, 0.48);
+  dashScreen.position.set(0, 0.93, 0.48);
   dashScreen.rotation.y = Math.PI;
   bodyGroup.add(seatBack, headrest, steerWheel, dashScreen);
 
@@ -806,12 +797,12 @@ function buildKsu20HeroCar(): CarVisualRig {
     new THREE.Mesh(new THREE.TubeGeometry(chinCurve, 28, 0.022, 8, false), carbonMat)
   );
 
-  // 5. Glass-Covered Almond Headlights: Orange Outline + 3 HDR Halo Rings + Projectors + L-DRL + Outer Polycarbonate Lens!
+  // 5. Sleek Flush Almond Headlights: Slimmer Aggressive Housing + Crisp Orange Outline + 3 HDR Halo Rings + L-DRL + Glass Lens!
   const hdrHaloWhite = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.4, 2.55, 2.95),
+    color: new THREE.Color().setRGB(2.0, 2.15, 2.5),
   });
   const hdrDrlWarm = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.2, 1.98, 1.42),
+    color: new THREE.Color().setRGB(1.9, 1.72, 1.25),
   });
   const projectorLensMat = new THREE.MeshPhysicalMaterial({
     color: 0x0f172a,
@@ -820,14 +811,14 @@ function buildKsu20HeroCar(): CarVisualRig {
     clearcoat: 1.0,
   });
 
-  const podGeo = buildAlmondPodGeometry(0.5, 0.19, 0.055);
-  const coverGeo = buildAlmondPodGeometry(0.51, 0.195, 0.015);
+  const podGeo = buildAlmondPodGeometry(0.46, 0.145, 0.045);
+  const coverGeo = buildAlmondPodGeometry(0.47, 0.15, 0.012);
 
   for (const s of [-1, 1]) {
     const hlGroup = new THREE.Group();
-    hlGroup.position.set(s * 0.54, 0.61, 1.86);
-    hlGroup.rotation.y = s * 0.44;
-    hlGroup.rotation.x = -0.34;
+    hlGroup.position.set(s * 0.525, 0.585, 1.872);
+    hlGroup.rotation.y = s * 0.45;
+    hlGroup.rotation.x = -0.35;
     hlGroup.rotation.z = -s * 0.1;
 
     const pod = new THREE.Mesh(podGeo, carbonMat);
@@ -835,40 +826,39 @@ function buildKsu20HeroCar(): CarVisualRig {
     hlGroup.add(pod);
 
     const pinPts = [
-      new THREE.Vector3(-s * 0.25, -0.02, 0.04),
-      new THREE.Vector3(-s * 0.12, 0.098, 0.04),
-      new THREE.Vector3(s * 0.13, 0.094, 0.04),
-      new THREE.Vector3(s * 0.26, 0.02, 0.04),
-      new THREE.Vector3(s * 0.23, -0.075, 0.04),
-      new THREE.Vector3(0.0, -0.102, 0.04),
-      new THREE.Vector3(-s * 0.21, -0.082, 0.04),
+      new THREE.Vector3(-s * 0.23, -0.015, 0.03),
+      new THREE.Vector3(-s * 0.11, 0.076, 0.03),
+      new THREE.Vector3(s * 0.12, 0.072, 0.03),
+      new THREE.Vector3(s * 0.24, 0.015, 0.03),
+      new THREE.Vector3(s * 0.21, -0.058, 0.03),
+      new THREE.Vector3(0.0, -0.078, 0.03),
+      new THREE.Vector3(-s * 0.19, -0.062, 0.03),
     ];
     const pinCurve = new THREE.CatmullRomCurve3(pinPts, true);
-    hlGroup.add(new THREE.Mesh(new THREE.TubeGeometry(pinCurve, 36, 0.011, 8, true), orangeTrimMat));
+    hlGroup.add(new THREE.Mesh(new THREE.TubeGeometry(pinCurve, 36, 0.009, 8, true), orangeTrimMat));
 
     for (const idx of [-1, 0, 1]) {
-      const xOff = idx * 0.138;
-      const yOff = 0.015 + idx * s * 0.014;
-      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.054, 0.011, 12, 28), hdrHaloWhite);
-      halo.position.set(xOff, yOff, 0.044);
-      const proj = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 12), projectorLensMat);
-      proj.position.set(xOff, yOff, 0.03);
+      const xOff = idx * 0.124;
+      const yOff = 0.01 + idx * s * 0.012;
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.009, 12, 28), hdrHaloWhite);
+      halo.position.set(xOff, yOff, 0.034);
+      const proj = new THREE.Mesh(new THREE.SphereGeometry(0.025, 16, 12), projectorLensMat);
+      proj.position.set(xOff, yOff, 0.022);
       hlGroup.add(halo, proj);
     }
 
     const drlCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-s * 0.2, -0.06, 0.046),
-      new THREE.Vector3(0.0, -0.072, 0.046),
-      new THREE.Vector3(s * 0.19, -0.056, 0.046),
-      new THREE.Vector3(s * 0.225, 0.01, 0.046),
-      new THREE.Vector3(s * 0.205, 0.062, 0.046),
+      new THREE.Vector3(-s * 0.18, -0.048, 0.036),
+      new THREE.Vector3(0.0, -0.056, 0.036),
+      new THREE.Vector3(s * 0.175, -0.044, 0.036),
+      new THREE.Vector3(s * 0.205, 0.008, 0.036),
+      new THREE.Vector3(s * 0.185, 0.048, 0.036),
     ]);
-    hlGroup.add(new THREE.Mesh(new THREE.TubeGeometry(drlCurve, 28, 0.009, 8, false), hdrDrlWarm));
+    hlGroup.add(new THREE.Mesh(new THREE.TubeGeometry(drlCurve, 28, 0.008, 8, false), hdrDrlWarm));
 
-    // Glossy transparent polycarbonate outer headlight glass lens cover!
     const lensCover = new THREE.Mesh(coverGeo, headlightGlassCover);
     if (s < 0) lensCover.scale.x = -1;
-    lensCover.position.z = 0.054;
+    lensCover.position.z = 0.042;
     hlGroup.add(lensCover);
 
     bodyGroup.add(hlGroup);
@@ -1108,15 +1098,15 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
   const canopy = new THREE.Mesh(
     buildSculptedBodyShell(
       [
-        { z: -1.18, yBot: 0.86, yBelt: 0.96, yTop: 1.12, wBot: 0.68, wBelt: 0.64, wTop: 0.44 },
-        { z: -0.35, yBot: 0.9, yBelt: 1.08, yTop: cfg.low + 0.015, wBot: 0.72, wBelt: 0.68, wTop: 0.46 },
-        { z: 0.66, yBot: 0.84, yBelt: 0.92, yTop: 0.98, wBot: 0.68, wBelt: 0.64, wTop: 0.48 },
+        { z: -1.18, yBot: 0.87, yBelt: 0.97, yTop: 1.13, wBot: 0.72, wBelt: 0.68, wTop: 0.47 },
+        { z: -0.35, yBot: 0.91, yBelt: 1.1, yTop: cfg.low + 0.04, wBot: 0.76, wBelt: 0.72, wTop: 0.49 },
+        { z: 0.68, yBot: 0.85, yBelt: 0.93, yTop: 1.0, wBot: 0.72, wBelt: 0.68, wTop: 0.5 },
       ],
       { longitudinalRings: 32, ringPts: 25, fenderFlare: 0, carveWheelArches: false, doorScallop: 0 }
     ),
     glassMat
   );
-  canopy.position.y = 0.014;
+  canopy.position.y = 0.025;
   bodyGroup.add(canopy);
 
   const splitterCurve = new THREE.CatmullRomCurve3([
@@ -1143,10 +1133,11 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
     ]);
     bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(pylonCurve, 14, 0.024, 8, false), carbonMat));
 
-    const endplate = new THREE.Mesh(buildAlmondPodGeometry(0.42, 0.22, 0.022), accentMat);
-    endplate.rotation.y = Math.PI / 2;
+    const endplate = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.2, 0.38), carbonMat);
     endplate.position.set(s * cfg.wide * 0.99, 1.16, -1.96);
-    bodyGroup.add(endplate);
+    const endplateTrim = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.035, 0.39), accentMat);
+    endplateTrim.position.set(s * cfg.wide * 0.99, 1.25, -1.96);
+    bodyGroup.add(endplate, endplateTrim);
 
     const mPod = new THREE.Mesh(new THREE.SphereGeometry(0.072, 16, 12), carbonMat);
     mPod.scale.set(1.25, 0.65, 0.95);
