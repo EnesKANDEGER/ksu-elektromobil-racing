@@ -5,6 +5,7 @@ import { VEHICLES } from '../data/vehicles';
 import { AiProfile, computeAiInputs, createAiProfile } from './aiRacers';
 import { EvAudioSynth } from './audio';
 import { buildVehicleRig } from './carModels';
+import { createOutdoorEnvironment, createStudioEnvironment } from './environment';
 import { ControlInputs, stepRacerPhysics } from './physics';
 import { BuiltTrack, buildTrackWorld } from './trackBuilder';
 import {
@@ -68,10 +69,26 @@ export class RacingEngine {
   private readonly isTouchDevice: boolean;
 
   // Dual scenes: Studio Garage Turntable vs Live Track World
+  private readonly canvas: HTMLCanvasElement;
   private readonly garageScene = new THREE.Scene();
   private readonly garageTurntable = new THREE.Group();
   private garageCarRig: CarVisualRig | null = null;
-  private garageSpin = 0.55;
+  private studioEnvMap: THREE.Texture | null = null;
+  private outdoorEnvMap: THREE.Texture | null = null;
+
+  // Interactive 360° Mouse & Touch Orbit Camera State (Garage + Live Race!)
+  private garageYaw = 0.65;
+  private garagePitch = 0.28;
+  private garageDist = 5.4;
+  private garageAutoSpinPause = 0;
+
+  private raceOrbitYaw = 0; // 0 = behind car, Math.PI = directly in front looking at car's nose!
+  private raceOrbitPitch = 0.34;
+  private raceOrbitDist = 7.0;
+  private isDraggingOrbit = false;
+  private dragLastX = 0;
+  private dragLastY = 0;
+  private dragTouchId: number | null = null;
 
   private raceScene = new THREE.Scene();
   private activeTrack: BuiltTrack | null = null;
@@ -136,6 +153,7 @@ export class RacingEngine {
   private hudEmitAccum = 0;
 
   constructor(canvas: HTMLCanvasElement, onHud: (snap: HudSnapshot) => void) {
+    this.canvas = canvas;
     this.onHud = onHud;
     this.records = loadRecords();
     this.audio = new EvAudioSynth(this.records.muted);
@@ -161,9 +179,13 @@ export class RacingEngine {
       900
     );
 
+    this.studioEnvMap = createStudioEnvironment(this.renderer);
+    this.garageScene.environment = this.studioEnvMap;
+
     this.setupGarageStudio();
     this.loadGarageVehicle(this.vehicleId);
     this.bindKeyboardAndResize();
+    this.bindOrbitCameraInput();
 
     this.lastTs = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
@@ -244,6 +266,7 @@ export class RacingEngine {
       this.keys.add(e.code);
       if (this.screen === 'racing') {
         if (e.code === 'KeyC') this.toggleCamera();
+        else if (e.code === 'KeyV') this.resetOrbitCamera();
         else if (e.code === 'KeyR') this.respawnPlayerOnTrack();
         else if (e.code === 'Escape' || e.code === 'KeyP') this.pauseRace();
         else if (e.code === 'Space') e.preventDefault();
@@ -255,6 +278,123 @@ export class RacingEngine {
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
     });
+  }
+
+  private bindOrbitCameraInput(): void {
+    const applyOrbitDelta = (dx: number, dy: number) => {
+      if (this.screen === 'garage') {
+        this.garageYaw -= dx * 0.0075;
+        this.garagePitch = Math.max(0.06, Math.min(1.15, this.garagePitch + dy * 0.0055));
+        this.garageAutoSpinPause = 5.0;
+      } else if (this.screen === 'racing' || this.screen === 'paused') {
+        if (this.cameraMode === 'hood') {
+          this.cameraMode = 'chase';
+        }
+        this.raceOrbitYaw -= dx * 0.0075;
+        this.raceOrbitPitch = Math.max(0.05, Math.min(1.1, this.raceOrbitPitch + dy * 0.0055));
+      }
+    };
+
+    // Mouse Drag 360° Orbit on Canvas
+    this.canvas.addEventListener('mousedown', (e: MouseEvent) => {
+      if (e.button !== 0 && e.button !== 2) return;
+      this.isDraggingOrbit = true;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+    });
+
+    window.addEventListener('mousemove', (e: MouseEvent) => {
+      if (!this.isDraggingOrbit) return;
+      const dx = e.clientX - this.dragLastX;
+      const dy = e.clientY - this.dragLastY;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      applyOrbitDelta(dx, dy);
+    });
+
+    window.addEventListener('mouseup', () => {
+      this.isDraggingOrbit = false;
+    });
+
+    // Double-click canvas to snap camera smoothly back behind car (or reset garage angle)
+    this.canvas.addEventListener('dblclick', () => {
+      if (this.screen === 'racing') {
+        this.resetOrbitCamera();
+      } else if (this.screen === 'garage') {
+        this.garageYaw = 0.65;
+        this.garagePitch = 0.28;
+        this.garageDist = 5.4;
+      }
+    });
+
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Mouse Wheel Zoom (Garage + Race)
+    this.canvas.addEventListener(
+      'wheel',
+      (e: WheelEvent) => {
+        if (this.screen === 'garage') {
+          e.preventDefault();
+          this.garageDist = Math.max(3.2, Math.min(8.8, this.garageDist + e.deltaY * 0.004));
+        } else if (this.screen === 'racing' || this.screen === 'paused') {
+          e.preventDefault();
+          this.raceOrbitDist = Math.max(4.2, Math.min(12.5, this.raceOrbitDist + e.deltaY * 0.005));
+        }
+      },
+      { passive: false }
+    );
+
+    // Touch 1-Finger Drag 360° Orbit on Canvas (iPhone / Tablet)
+    this.canvas.addEventListener(
+      'touchstart',
+      (e: TouchEvent) => {
+        if (this.dragTouchId !== null || e.changedTouches.length === 0) return;
+        const t = e.changedTouches[0];
+        this.dragTouchId = t.identifier;
+        this.dragLastX = t.clientX;
+        this.dragLastY = t.clientY;
+      },
+      { passive: true }
+    );
+
+    this.canvas.addEventListener(
+      'touchmove',
+      (e: TouchEvent) => {
+        if (this.dragTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === this.dragTouchId) {
+            if (e.cancelable) e.preventDefault();
+            const dx = t.clientX - this.dragLastX;
+            const dy = t.clientY - this.dragLastY;
+            this.dragLastX = t.clientX;
+            this.dragLastY = t.clientY;
+            applyOrbitDelta(dx, dy);
+          }
+        }
+      },
+      { passive: false }
+    );
+
+    const endTouch = (e: TouchEvent) => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === this.dragTouchId) {
+          this.dragTouchId = null;
+        }
+      }
+    };
+    this.canvas.addEventListener('touchend', endTouch);
+    this.canvas.addEventListener('touchcancel', endTouch);
+  }
+
+  public resetOrbitCamera(): void {
+    this.raceOrbitYaw = 0;
+    this.raceOrbitPitch = 0.34;
+    this.raceOrbitDist = 7.0;
+    if (this.cameraMode === 'front') {
+      this.cameraMode = 'chase';
+      this.emitHud();
+    }
   }
 
   // --- Public UI Controls ---
@@ -283,7 +423,17 @@ export class RacingEngine {
   }
 
   public toggleCamera(): void {
-    this.cameraMode = this.cameraMode === 'chase' ? 'hood' : 'chase';
+    if (this.cameraMode === 'chase') {
+      this.cameraMode = 'front';
+      this.raceOrbitYaw = Math.PI;
+      this.raceOrbitPitch = 0.24;
+    } else if (this.cameraMode === 'front') {
+      this.cameraMode = 'hood';
+    } else {
+      this.cameraMode = 'chase';
+      this.raceOrbitYaw = 0;
+      this.raceOrbitPitch = 0.34;
+    }
     this.emitHud();
   }
 
@@ -314,21 +464,39 @@ export class RacingEngine {
     this.sectorNotice = null;
     this.sectorNoticeTimer = 0;
 
-    // Warm Mediterranean sunlight for outdoor tracks
-    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x4b5d3b, 0.9);
+    // Outdoor Sky Dome + Procedural PBR Environment IBL for realistic clearcoat reflections
+    if (this.outdoorEnvMap) {
+      this.outdoorEnvMap.dispose();
+    }
+    const zenith =
+      this.trackId === 'menzelet' ? '#1d6fd1' : this.trackId === 'ahirdagi' ? '#24589c' : '#2d72c4';
+    const { envMap, skyDome } = createOutdoorEnvironment(this.renderer, zenith);
+    this.outdoorEnvMap = envMap;
+    this.raceScene.environment = envMap;
+    this.raceScene.add(skyDome);
+
+    // Warm Mediterranean sunlight with crisp shadow map
+    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x4b5d3b, 0.88);
     this.raceScene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff5dc, 1.55);
+    const sun = new THREE.DirectionalLight(0xfff4d6, 1.65);
     sun.position.set(120, 180, 90);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    const shadowRes = this.isTouchDevice ? 1024 : 2048;
+    sun.shadow.mapSize.set(shadowRes, shadowRes);
     sun.shadow.camera.near = 10;
     sun.shadow.camera.far = 520;
     sun.shadow.camera.left = -220;
     sun.shadow.camera.right = 220;
     sun.shadow.camera.top = 220;
     sun.shadow.camera.bottom = -220;
+    sun.shadow.bias = -0.0005;
     this.raceScene.add(sun);
+
+    this.raceOrbitYaw = 0;
+    this.raceOrbitPitch = 0.34;
+    this.raceOrbitDist = 7.0;
+    this.cameraMode = 'chase';
 
     const spec = TRACKS[this.trackId];
     this.activeTrack = buildTrackWorld(this.raceScene, spec);
@@ -479,17 +647,28 @@ export class RacingEngine {
     this.lastTs = ts;
 
     if (this.screen === 'garage') {
-      this.garageSpin += dt * 0.42;
-      this.garageTurntable.rotation.y = this.garageSpin;
-      // Subtle wheel idle spin in garage
-      this.camera.position.set(0, 2.15, 6.2);
-      this.camera.lookAt(0, 0.85, 0);
+      if (this.garageAutoSpinPause > 0) {
+        this.garageAutoSpinPause = Math.max(0, this.garageAutoSpinPause - dt);
+      } else {
+        this.garageYaw += dt * 0.35;
+      }
+      const horiz = Math.cos(this.garagePitch) * this.garageDist;
+      const camY = 0.95 + Math.sin(this.garagePitch) * this.garageDist;
+      this.camera.position.set(
+        Math.sin(this.garageYaw) * horiz,
+        camY,
+        Math.cos(this.garageYaw) * horiz
+      );
+      this.camera.lookAt(0, 0.82, 0);
       this.renderer.render(this.garageScene, this.camera);
     } else if (this.activeTrack) {
       if (this.screen === 'racing') {
         this.updateRace(dt);
       } else {
         this.updateEffects(dt);
+        if (this.racers[0]) {
+          this.updateCamera(this.racers[0], dt);
+        }
       }
       this.renderer.render(this.raceScene, this.camera);
     }
@@ -748,34 +927,51 @@ export class RacingEngine {
     }
 
     const rig = this.racerRigs.get(player.id);
-    if (this.cameraMode === 'hood') {
+    const lookBackHeld = this.keys.has('KeyB');
+    if (this.cameraMode === 'hood' && !lookBackHeld) {
       if (rig) rig.bodyGroup.visible = true;
       const yaw = player.heading + player.driftAngle;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
       this.camera.position.set(
-        player.x + fx * 0.45 + shakeX,
-        player.y + 1.38 + shakeY,
-        player.z + fz * 0.45
+        player.x + fx * 0.48 + shakeX,
+        player.y + 1.35 + shakeY,
+        player.z + fz * 0.48
       );
       this.camera.lookAt(player.x + fx * 22, player.y + 1.05, player.z + fz * 22);
     } else {
       if (rig) rig.bodyGroup.visible = true;
-      const fx = Math.sin(player.heading);
-      const fz = Math.cos(player.heading);
-      const distBack = 6.9 + speedRatio * 1.1;
+      // Full 360° spherical orbit around the car!
+      // orbitYaw = 0 => behind car, orbitYaw = PI (or hold B / 'front' mode) => directly in front viewing car's nose!
+      const effectiveOrbitYaw = lookBackHeld
+        ? Math.PI
+        : this.cameraMode === 'front' && !this.isDraggingOrbit && Math.abs(this.raceOrbitYaw - Math.PI) < 0.05
+        ? Math.PI
+        : this.raceOrbitYaw;
+
+      const worldOrbitAngle = player.heading + effectiveOrbitYaw;
+      const dist = this.raceOrbitDist + speedRatio * 0.85;
+      const horiz = Math.cos(this.raceOrbitPitch) * dist;
+      const heightOff = 1.05 + Math.sin(this.raceOrbitPitch) * dist;
+
+      // Behind car is (-sin(heading), -cos(heading)); adding orbitYaw rotates full 360° cleanly
       const targetPos = new THREE.Vector3(
-        player.x - fx * distBack,
-        player.y + 2.95 + speedRatio * 0.25,
-        player.z - fz * distBack
+        player.x - Math.sin(worldOrbitAngle) * horiz,
+        player.y + heightOff,
+        player.z - Math.cos(worldOrbitAngle) * horiz
       );
+
+      // Look slightly ahead when behind car, or directly at car center when orbiting/looking at front
+      const frontLookWeight = Math.max(0, Math.cos(effectiveOrbitYaw));
       const targetLook = new THREE.Vector3(
-        player.x + fx * 6.5,
-        player.y + 1.1,
-        player.z + fz * 6.5
+        player.x + Math.sin(player.heading) * (5.2 * frontLookWeight),
+        player.y + 0.95,
+        player.z + Math.cos(player.heading) * (5.2 * frontLookWeight)
       );
-      this.camPos.lerp(targetPos, Math.min(1, dt * 9.5));
-      this.camLook.lerp(targetLook, Math.min(1, dt * 12));
+
+      const lerpSpeed = this.isDraggingOrbit || lookBackHeld ? 20 : 10.5;
+      this.camPos.lerp(targetPos, Math.min(1, dt * lerpSpeed));
+      this.camLook.lerp(targetLook, Math.min(1, dt * 14));
       this.camera.position.set(this.camPos.x + shakeX, this.camPos.y + shakeY, this.camPos.z);
       this.camera.lookAt(this.camLook);
     }

@@ -49,9 +49,22 @@ body,
   justify-content: space-between;
   padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
     max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
-  background: linear-gradient(180deg, rgba(11, 14, 20, 0.78) 0%, rgba(11, 14, 20, 0.05) 38%, rgba(11, 14, 20, 0.92) 78%);
+  background: linear-gradient(180deg, rgba(11, 14, 20, 0.72) 0%, rgba(11, 14, 20, 0) 26%, rgba(11, 14, 20, 0) 58%, rgba(11, 14, 20, 0.9) 84%);
+  pointer-events: none;
+}
+
+.garage-top,
+.car-showcase-info,
+.garage-dock {
   pointer-events: auto;
-  overflow-y: auto;
+}
+
+.orbit-tip {
+  margin-top: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fdba74;
+  opacity: 0.92;
 }
 
 .garage-top {
@@ -355,14 +368,20 @@ body,
   pointer-events: auto;
 }
 .hud-mini-btn {
-  width: 36px;
+  min-width: 36px;
   height: 36px;
+  padding: 0 8px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(11, 15, 24, 0.78);
   color: #f8fafc;
-  font-size: 15px;
+  font-size: 14px;
+  font-weight: 800;
   cursor: pointer;
+}
+.hud-mini-btn.wide {
+  padding: 0 11px;
+  font-size: 12px;
 }
 
 .minimap-box {

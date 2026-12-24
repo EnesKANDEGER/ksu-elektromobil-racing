@@ -133,6 +133,7 @@ export class UiController {
             <div class="sbar"><span>TUTUŞ</span><div class="strack"><i id="st-handle"></i></div></div>
             <div class="sbar"><span>BATARYA</span><div class="strack"><i id="st-batt"></i></div></div>
           </div>
+          <div class="orbit-tip">🖱 Fare/Parmakla 360° çevir • Tekerlekle yakınlaş</div>
         </div>
 
         <!-- Bottom Garage Dock (Vehicles + Tracks + Modes + Play CTA) -->
@@ -184,10 +185,10 @@ export class UiController {
 
         <!-- Top Center: Controls & Notices -->
         <div class="hud-top-center">
-          <button class="hud-mini-btn" id="btn-hud-pause" type="button">⏸</button>
-          <button class="hud-mini-btn" id="btn-hud-cam" type="button">🎥</button>
-          <button class="hud-mini-btn" id="btn-hud-respawn" type="button">↻</button>
-          <button class="hud-mini-btn" id="btn-hud-mute" type="button">🔊</button>
+          <button class="hud-mini-btn" id="btn-hud-pause" title="Duraklat (P)" type="button">⏸</button>
+          <button class="hud-mini-btn wide" id="btn-hud-cam" title="Kamera Değiştir (C): Takip / Ön Bakış / Kaput" type="button">🎥 Takip</button>
+          <button class="hud-mini-btn" id="btn-hud-respawn" title="Pistte Doğ (R)" type="button">↻</button>
+          <button class="hud-mini-btn" id="btn-hud-mute" title="Ses" type="button">🔊</button>
         </div>
 
         <!-- Top Right: Live 2D Track Minimap -->
@@ -241,7 +242,7 @@ export class UiController {
       <div class="modal-overlay hidden" id="pause-overlay">
         <div class="modal-box">
           <h2>Yarış Duraklatıldı</h2>
-          <p class="pc-hint">PC: WASD/Oklar • Space Drift • Shift ERS • C Kamera • R Pistte Doğ</p>
+          <p class="pc-hint">PC: WASD/Oklar • Fare Sürükle 360° • B Ön Bakış • C Kamera • V Kamera Sıfırla • Space Drift • Shift ERS</p>
           <button class="start-cta" id="btn-resume" type="button">▶ Devam Et</button>
           <button class="sec-btn" id="btn-pause-restart" type="button">↻ Yeniden Başlat</button>
           <button class="ghost-btn" id="btn-pause-garage" type="button">Garaja Dön</button>
@@ -454,7 +455,12 @@ export class UiController {
 
     if (inRace) {
       this.touchControlsEl.classList.toggle('hidden', !snap.isTouchDevice);
-      this.camBtn.textContent = snap.cameraMode === 'chase' ? '🎥' : '👁';
+      this.camBtn.textContent =
+        snap.cameraMode === 'chase'
+          ? '🎥 Takip'
+          : snap.cameraMode === 'front'
+          ? '🔄 Ön Bakış'
+          : '👁 Kaput';
 
       if (snap.mode === 'championship') {
         this.posEl.textContent = `${snap.position}/${snap.totalRacers}`;

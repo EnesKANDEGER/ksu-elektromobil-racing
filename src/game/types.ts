@@ -8,7 +8,7 @@ export type RaceMode = 'championship' | 'time_attack' | 'efficiency_drift';
 
 export type GameScreen = 'garage' | 'racing' | 'paused' | 'finished';
 
-export type CameraMode = 'chase' | 'hood';
+export type CameraMode = 'chase' | 'front' | 'hood';
 
 export interface VehicleStatsDisplay {
   speed: number; // 0-100
