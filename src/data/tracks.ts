@@ -1,4 +1,5 @@
 import { TrackId, TrackSpec } from '../game/types';
+import { AVSAR_WAYPOINTS } from './avsarSatelliteData';
 
 /**
  * 3 Kahramanmaraş closed-circuit racing tracks.
@@ -18,39 +19,7 @@ export const TRACKS: Record<TrackId, TrackSpec> = {
     fogColor: 0xb7d2e8,
     fogDensity: 0.0014,
     groundColor: 0x6c7a52,
-    waypoints: [
-      // North Straight (Batı Çevreyolu line, Start/Finish near center-west)
-      { x: -135, y: 0, z: -90 },
-      { x: -55, y: 0, z: -87 },
-      { x: 30, y: 0, z: -83 },
-      { x: 125, y: 0, z: -79 },
-      { x: 205, y: 0, z: -75 },
-      // NE corner & East Section past KSÜ Rektörlük
-      { x: 222, y: 0, z: -64 },
-      { x: 202, y: 0, z: -34 },
-      { x: 204, y: 0, z: -4 },
-      { x: 222, y: 0, z: 32 },
-      // SE Roundabout (Döner Kavşak hairpin!)
-      { x: 234, y: 0, z: 74 },
-      { x: 228, y: 0, z: 95 },
-      { x: 205, y: 0, z: 89 },
-      // South Fast Diagonal past parking lots & Kampüs Camii
-      { x: 135, y: 0, z: 68 },
-      { x: 58, y: 0, z: 46 },
-      { x: -14, y: 0, z: 34 },
-      // South curve past KSÜ İlahiyat Fakültesi
-      { x: -85, y: 0, z: 43 },
-      { x: -158, y: 0, z: 48 },
-      { x: -222, y: 0, z: 46 },
-      // SW 90-degree corner & West Connector
-      { x: -236, y: 0, z: 34 },
-      { x: -232, y: 0, z: -20 },
-      { x: -228, y: 0, z: -66 },
-      // NW corner + signature diagonal S-kink climbing back to North Straight
-      { x: -212, y: 0, z: -75 },
-      { x: -176, y: 0, z: -74 },
-      { x: -154, y: 0, z: -88 },
-    ],
+    waypoints: AVSAR_WAYPOINTS,
   },
 
   ahirdagi: {
