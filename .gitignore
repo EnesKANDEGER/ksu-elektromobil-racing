@@ -7,3 +7,5 @@ dist/
 Thumbs.db
 
 qa-artifacts/
+
+scripts/.build_textures/

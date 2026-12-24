@@ -1,0 +1,37 @@
+[
+  {
+    "id": "ksu20",
+    "file": "ksu20.glb",
+    "triangles": 84668,
+    "vertices": 43196,
+    "sizeKB": 2702.1
+  },
+  {
+    "id": "aero28",
+    "file": "aero28.glb",
+    "triangles": 52528,
+    "vertices": 26680,
+    "sizeKB": 1438.5
+  },
+  {
+    "id": "hand51",
+    "file": "hand51.glb",
+    "triangles": 54212,
+    "vertices": 27608,
+    "sizeKB": 1791.3
+  },
+  {
+    "id": "navy_gt",
+    "file": "navy_gt.glb",
+    "triangles": 47808,
+    "vertices": 24264,
+    "sizeKB": 1290.3
+  },
+  {
+    "id": "red46",
+    "file": "red46.glb",
+    "triangles": 52716,
+    "vertices": 26792,
+    "sizeKB": 1459.0
+  }
+]

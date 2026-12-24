@@ -1,13 +1,7 @@
 import * as THREE from 'three';
 
-import {
-  AVSAR_BUILDINGS,
-  AVSAR_LANDMARKS,
-  AVSAR_SATELLITE_TREES,
-  AVSAR_WORLD_HEIGHT,
-  AVSAR_WORLD_WIDTH,
-} from '../data/avsarSatelliteData';
 import ksuCampusOsm from '../data/ksu_campus_osm.json';
+import trackSpline from '../data/track_spline.json';
 import {
   makeArchitecturalFacadePbr,
   makeAsphaltPbrTextures,
@@ -81,12 +75,11 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
   const totalLength = accumDist + rawPts[SAMPLE_COUNT - 1].distanceTo(rawPts[0]);
   const halfWidth = spec.roadWidth * 0.5;
 
-  // 1. Rich Crisp Mediterranean Campus Lawn & Earth Terrain (Zero Blurry Pixels!)
-  // Every landmark, road, building, parking lot & 450 trees sit at their EXACT 1:1 KSÜ Avşar satellite coordinates!
+  // 1. Surrounding Kahramanmaraş Terrain Apron + 1:1 Draped Real KSÜ Satellite Ortho-Texture (`public/textures/ksu_satellite.jpg`)
   const microDetailTex = makeMicroTerrainDetailTexture();
   const groundTex = makeGroundTexture(
-    spec.id === 'avsar' ? '#4d6138' : spec.id === 'ahirdagi' ? '#445338' : '#6c6848',
-    spec.id === 'avsar' ? 'rgba(62,78,42,0.5)' : 'rgba(48,60,36,0.48)'
+    spec.id === 'avsar' ? '#4d5d3b' : spec.id === 'ahirdagi' ? '#445338' : '#6c6848',
+    spec.id === 'avsar' ? 'rgba(60,74,42,0.48)' : 'rgba(48,60,36,0.48)'
   );
   const outerGround = new THREE.Mesh(
     new THREE.PlaneGeometry(1800, 1800),
@@ -99,70 +92,31 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
     })
   );
   outerGround.rotation.x = -Math.PI / 2;
-  outerGround.position.y = -0.14;
+  outerGround.position.y = -0.18;
   outerGround.receiveShadow = true;
   group.add(outerGround);
 
-  // Subtle lush manicured lawn patches & stone plazas aligned 1:1 with KSÜ Avşar Campus zones
+  // Drape the cleaned 2048px 1:1 KSÜ Avşar Kampüsü satellite image cleanly beneath the 3D asphalt road & LIVE OSM buildings!
   if (spec.id === 'avsar') {
-    const lawnMat = new THREE.MeshStandardMaterial({
-      map: makeGroundTexture('#3f5d2f', 'rgba(54,84,38,0.45)'),
-      bumpMap: microDetailTex,
-      bumpScale: 0.18,
-      roughness: 0.92,
-    });
-    const innerCampusLawn = new THREE.Mesh(
-      new THREE.PlaneGeometry(AVSAR_WORLD_WIDTH * 0.96, AVSAR_WORLD_HEIGHT * 0.92),
-      lawnMat
+    const loader = new THREE.TextureLoader();
+    const satTex = loader.load('./textures/ksu_satellite.jpg');
+    satTex.colorSpace = THREE.SRGBColorSpace;
+    satTex.anisotropy = 8;
+
+    const satGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(trackSpline.worldSize.width, trackSpline.worldSize.height),
+      new THREE.MeshStandardMaterial({
+        map: satTex,
+        bumpMap: microDetailTex,
+        bumpScale: 0.22,
+        roughness: 0.92,
+        metalness: 0.02,
+      })
     );
-    innerCampusLawn.rotation.x = -Math.PI / 2;
-    innerCampusLawn.position.set(0, -0.06, 0);
-    innerCampusLawn.receiveShadow = true;
-    group.add(innerCampusLawn);
-
-    // Crisp Stone Plazas, Concrete Courtyards & Dark Tarmac Campus Parking Lots (1:1 satellite layout!)
-    const plazaMat = new THREE.MeshStandardMaterial({
-      color: 0xbcb8ae,
-      bumpMap: microDetailTex,
-      bumpScale: 0.15,
-      roughness: 0.86,
-    });
-    const tarmacLotMat = new THREE.MeshStandardMaterial({
-      color: 0x323740,
-      bumpMap: microDetailTex,
-      bumpScale: 0.16,
-      roughness: 0.8,
-    });
-
-    const pavedAreas: Array<[number, number, number, number, 'plaza' | 'lot']> = [
-      [-196, 20, 74, 24, 'lot'], // SW Campus Parking Lot
-      [2, -96, 68, 22, 'lot'], // North Ziraat Parking Lot
-      [164, 30, 52, 26, 'lot'], // SE Rektörlük Parking Lot
-      [114, 28, 48, 28, 'plaza'], // Central Ceremonial Plaza
-      [68, -22, 92, 68, 'plaza'], // 3 Parallel Faculty Courtyard Esplanade
-      [-60, -28, 72, 64, 'plaza'], // Kültür Merkezi & Camii Stone Courtyard
-      [176, -32, 64, 52, 'plaza'], // Rektörlük Entrance Plaza
-    ];
-    for (const [px, pz, pw, pd, kind] of pavedAreas) {
-      const pMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(pw, pd),
-        kind === 'plaza' ? plazaMat : tarmacLotMat
-      );
-      pMesh.rotation.x = -Math.PI / 2;
-      pMesh.position.set(px, -0.02, pz);
-      pMesh.receiveShadow = true;
-      group.add(pMesh);
-    }
-
-    // Semicircular terraced garden behind KSÜ İlahiyat Fakültesi (exact satellite feature!)
-    const ilahiyatGarden = new THREE.Mesh(
-      new THREE.CircleGeometry(21, 32),
-      new THREE.MeshStandardMaterial({ color: 0x3c6630, roughness: 0.92 })
-    );
-    ilahiyatGarden.rotation.x = -Math.PI / 2;
-    ilahiyatGarden.position.set(-71, -0.01, 74);
-    ilahiyatGarden.receiveShadow = true;
-    group.add(ilahiyatGarden);
+    satGround.rotation.x = -Math.PI / 2;
+    satGround.position.set(0, -0.02, 0);
+    satGround.receiveShadow = true;
+    group.add(satGround);
   }
 
   // 2. 360° Natural Sculpted Kahramanmaraş & Ahır Dağı Horizon Mountain Range
@@ -720,42 +674,49 @@ function buildAvsarArchitecturalCampus(
   const creamPbr = makeArchitecturalFacadePbr('#f0e7d6', '#c85a32');
   const roofPbr = makeTerracottaRoofPbr();
 
+  // Scale architectural wall & roof PBR maps in world meters so LIVE OSM ExtrudeGeometry buildings have razor-sharp windows & roof tiles!
+  [beigePbr, creamPbr].forEach((pbr) => {
+    pbr.map.repeat.set(0.065, 0.085);
+    pbr.normalMap.repeat.set(0.065, 0.085);
+    pbr.roughnessMap.repeat.set(0.065, 0.085);
+  });
+  roofPbr.map.repeat.set(0.18, 0.18);
+  roofPbr.normalMap.repeat.set(0.18, 0.18);
+
   const facadeBeige = new THREE.MeshStandardMaterial({
     map: beigePbr.map,
     normalMap: beigePbr.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
+    normalScale: new THREE.Vector2(0.8, 0.8),
     roughnessMap: beigePbr.roughnessMap,
     roughness: 1.0,
     metalness: 0.14,
-    envMapIntensity: 1.45,
+    envMapIntensity: 1.5,
   });
   const facadeCream = new THREE.MeshStandardMaterial({
     map: creamPbr.map,
     normalMap: creamPbr.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
+    normalScale: new THREE.Vector2(0.8, 0.8),
     roughnessMap: creamPbr.roughnessMap,
     roughness: 1.0,
     metalness: 0.14,
-    envMapIntensity: 1.45,
+    envMapIntensity: 1.5,
   });
   const redRoof = new THREE.MeshStandardMaterial({
     map: roofPbr.map,
     normalMap: roofPbr.normalMap,
-    normalScale: new THREE.Vector2(0.9, 0.9),
-    roughness: 0.72,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughness: 0.7,
   });
   const slateRoof = new THREE.MeshStandardMaterial({
-    color: 0x475569,
-    roughness: 0.58,
-    metalness: 0.25,
+    color: 0x4b5563,
+    roughness: 0.52,
+    metalness: 0.3,
   });
   const creamRoof = new THREE.MeshStandardMaterial({
-    color: 0xd8cec0,
-    roughness: 0.78,
+    color: 0xd8cfc0,
+    roughness: 0.76,
   });
-  const stonePlinthMat = new THREE.MeshStandardMaterial({ color: 0xbcb3a4, roughness: 0.86 });
   const corniceMat = new THREE.MeshStandardMaterial({ color: 0xe2d8c7, roughness: 0.78 });
-  const hvacMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.45 });
   const domeMat = new THREE.MeshStandardMaterial({
     color: 0xe6edf4,
     metalness: 0.72,
@@ -796,94 +757,56 @@ function buildAvsarArchitecturalCampus(
     group.add(rib);
   }
 
-  // If live OpenStreetMap Overpass footprints were fetched, extrude real OSM polygon geometry cleanly!
-  const isLiveOsm =
-    typeof ksuCampusOsm.source === 'string' &&
-    ksuCampusOsm.source.startsWith('openstreetmap-overpass') &&
-    Array.isArray(ksuCampusOsm.buildings) &&
-    ksuCampusOsm.buildings.length >= 12;
-
-  if (isLiveOsm) {
-    const clearSq = (halfWidth + 5.5) * (halfWidth + 5.5);
-    for (const b of ksuCampusOsm.buildings) {
-      if (!b.footprint || b.footprint.length < 3 || b.roof === 'dome') continue;
-      // Reject polygons overlapping the racing asphalt corridor
-      let collidesRoad = false;
-      for (let i = 0; i < samples.length; i += 3) {
-        const sp = samples[i].pos;
-        const dx = b.center[0] - sp.x;
-        const dz = b.center[1] - sp.z;
-        if (dx * dx + dz * dz < clearSq) {
-          collidesRoad = true;
-          break;
-        }
+  // Extrude ALL 36 1:1 LIVE Georeferenced OpenStreetMap Campus Buildings with architectural cornices & pitched roof caps!
+  const clearSq = (halfWidth + 2.8) * (halfWidth + 2.8);
+  for (const b of ksuCampusOsm.buildings) {
+    if (!b.footprint || b.footprint.length < 3 || b.roof === 'dome') continue;
+    let collidesRoad = false;
+    for (let i = 0; i < samples.length; i += 2) {
+      const sp = samples[i].pos;
+      const dx = b.center[0] - sp.x;
+      const dz = b.center[1] - sp.z;
+      if (dx * dx + dz * dz < clearSq) {
+        collidesRoad = true;
+        break;
       }
-      if (collidesRoad) continue;
-
-      const shape = new THREE.Shape();
-      b.footprint.forEach(([fx, fz], idx) => {
-        if (idx === 0) shape.moveTo(fx, -fz);
-        else shape.lineTo(fx, -fz);
-      });
-      shape.closePath();
-
-      const extrudeGeo = new THREE.ExtrudeGeometry(shape, { depth: b.height, bevelEnabled: false });
-      extrudeGeo.rotateX(-Math.PI / 2);
-      const wallMat = b.mat === 'cream' ? facadeCream : facadeBeige;
-      const roofMat = b.roof === 'red' ? redRoof : b.roof === 'slate' ? slateRoof : creamRoof;
-      const mesh = new THREE.Mesh(extrudeGeo, [roofMat, wallMat]);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      group.add(mesh);
     }
-  } else {
-    const hipRoofGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
-    hipRoofGeo.rotateY(Math.PI / 4);
+    if (collidesRoad) continue;
 
-    for (const b of AVSAR_BUILDINGS) {
-      const bGroup = new THREE.Group();
-      bGroup.position.set(b.x, 0, b.z);
-      bGroup.rotation.y = b.rot;
+    const shape = new THREE.Shape();
+    b.footprint.forEach(([fx, fz], idx) => {
+      if (idx === 0) shape.moveTo(fx, -fz);
+      else shape.lineTo(fx, -fz);
+    });
+    shape.closePath();
 
-      const wallMat = b.mat === 'cream' ? facadeCream : facadeBeige;
-      const roofMat = b.roof === 'red' ? redRoof : b.roof === 'slate' ? slateRoof : creamRoof;
+    // Main multi-story architectural body with recessed window PBR facade
+    const bodyGeo = new THREE.ExtrudeGeometry(shape, { depth: b.height, bevelEnabled: false });
+    bodyGeo.rotateX(-Math.PI / 2);
+    const wallMat = b.mat === 'cream' ? facadeCream : facadeBeige;
+    const roofMat = b.roof === 'red' ? redRoof : b.roof === 'slate' ? slateRoof : creamRoof;
+    const bodyMesh = new THREE.Mesh(bodyGeo, [roofMat, wallMat]);
+    bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
+    group.add(bodyMesh);
 
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.8, 1.35, b.d + 0.8), stonePlinthMat);
-      plinth.position.y = 0.675;
-      plinth.receiveShadow = true;
-      bGroup.add(plinth);
-
-      const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), wallMat);
-      body.position.y = b.h * 0.5;
-      body.castShadow = true;
-      body.receiveShadow = true;
-      bGroup.add(body);
-
-      const midBand = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.5, 0.36, b.d + 0.5), corniceMat);
-      midBand.position.y = b.h * 0.52;
-      const topCornice = new THREE.Mesh(new THREE.BoxGeometry(b.w + 1.25, 0.6, b.d + 1.25), corniceMat);
-      topCornice.position.y = b.h + 0.3;
-      bGroup.add(midBand, topCornice);
-
-      const roofH = Math.min(4.0, Math.max(2.0, Math.min(b.w, b.d) * 0.21));
-      const pitchedRoof = new THREE.Mesh(hipRoofGeo, roofMat);
-      pitchedRoof.scale.set(b.w + 1.15, roofH, b.d + 1.15);
-      pitchedRoof.position.y = b.h + 0.6 + roofH * 0.5;
-      pitchedRoof.castShadow = true;
-      bGroup.add(pitchedRoof);
-
-      if (b.w > 22 && b.roof !== 'red') {
-        const hvac = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 2.2), hvacMat);
-        hvac.position.set(b.w * 0.18, b.h + 1.2, 0);
-        bGroup.add(hvac);
-      }
-
-      group.add(bGroup);
-    }
+    // Architectural stone cornice parapet + beveled roof tier (gives genuine multi-tier architectural roofline!)
+    const capGeo = new THREE.ExtrudeGeometry(shape, {
+      depth: 1.15,
+      bevelEnabled: true,
+      bevelThickness: 0.85,
+      bevelSize: 0.45,
+      bevelSegments: 2,
+    });
+    capGeo.rotateX(-Math.PI / 2);
+    const capMesh = new THREE.Mesh(capGeo, [roofMat, corniceMat]);
+    capMesh.position.y = b.height;
+    capMesh.castShadow = true;
+    group.add(capMesh);
   }
 
-  // Hero Kampüs Camii
-  const mPos = AVSAR_LANDMARKS.mosque;
+  // Hero Kampüs Camii (exact 1:1 satellite landmark)
+  const mPos = trackSpline.landmarks.mosque;
   const mosque = new THREE.Group();
   mosque.position.set(mPos.x, 0, mPos.z);
 
@@ -931,7 +854,7 @@ function buildAvsarArchitecturalCampus(
   group.add(mosque);
 
   // SE Roundabout Landscaped Island & Monument
-  const rb = AVSAR_LANDMARKS.roundabout;
+  const rb = trackSpline.landmarks.roundabout;
   const rbCurb = new THREE.Mesh(
     new THREE.CylinderGeometry(7.2, 7.6, 0.45, 36),
     new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.82 })
@@ -950,7 +873,7 @@ function buildAvsarArchitecturalCampus(
   group.add(rbCurb, rbLawn, rbSpire);
 
   // Rektörlük Ceremonial Circular Fountain Pool
-  const fp = AVSAR_LANDMARKS.fountain;
+  const fp = trackSpline.landmarks.fountain;
   const poolRim = new THREE.Mesh(
     new THREE.TorusGeometry(6.2, 0.55, 14, 36),
     new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.78 })
@@ -1125,7 +1048,7 @@ function buildAlphaCutoutPineForest(
   };
 
   if (trackId === 'avsar') {
-    for (const [tx, tz, sc, kind] of AVSAR_SATELLITE_TREES) {
+    for (const [tx, tz, sc, kind] of trackSpline.satelliteTrees) {
       let tooClose = false;
       for (let i = 0; i < samples.length; i += 3) {
         const sp = samples[i].pos;

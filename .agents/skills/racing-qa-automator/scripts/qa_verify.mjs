@@ -83,9 +83,12 @@ try:
         page.on("console", lambda m: errors.append(f"CONSOLE_ERROR: {m.text}") if m.type == "error" else None)
 
         page.goto("http://127.0.0.1:4189/", wait_until="networkidle")
-        page.wait_for_timeout(1400)
 
-        # Verify all 5 real KSÜ vehicles in the 3D Showroom Garage!
+        def wait_garage():
+            page.wait_for_function("() => window.__KSU_QA__ && window.__KSU_QA__.isGarageReady()", timeout=20000)
+            page.wait_for_timeout(300)
+
+        # Verify all 5 real KSÜ Blender .glb vehicles in the 3D Showroom Garage!
         vehicles = ["ksu20", "aero28", "hand51", "navy_gt", "red46"]
         for vid in vehicles:
             btn = page.locator(f'button.car-pill[data-vehicle="{vid}"]')
@@ -93,14 +96,17 @@ try:
                 errors.append(f"MISSING_GARAGE_VEHICLE_BUTTON: {vid}")
                 continue
             btn.first.click()
-            page.wait_for_timeout(550)
+            wait_garage()
+            page.evaluate("window.__KSU_QA__.setGarageAngles(0.56, 0.24, 4.9);")
+            page.wait_for_timeout(250)
             page.screenshot(path=str(out_dir / f"garage_{vid}.png"))
 
         # Switch back to Hero TEKNO-GT #20 and launch KSÜ Avşar Kampüsü GP!
         page.locator('button.car-pill[data-vehicle="ksu20"]').first.click()
-        page.wait_for_timeout(400)
+        wait_garage()
         page.locator("#btn-start-race").click()
-        page.wait_for_timeout(4200)
+        page.wait_for_function("() => window.__KSU_QA__ && window.__KSU_QA__.isRaceReady()", timeout=25000)
+        page.wait_for_timeout(1400)
 
         # Verify KSÜ ADAS HUD & Rear-View Camera are visibly rendered
         adas_visible = page.locator("#adas-panel").is_visible()

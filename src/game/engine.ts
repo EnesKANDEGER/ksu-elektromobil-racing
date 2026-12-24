@@ -42,6 +42,15 @@ interface SkidMark {
   life: number;
 }
 
+interface GhostFrame {
+  tMs: number;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  driftAngle: number;
+}
+
 const RECORDS_KEY = 'ksu_elektromobil_gp_records_v1';
 
 function loadRecords(): StoredRecords {
@@ -85,6 +94,8 @@ export class RacingEngine {
   private readonly garageScene = new THREE.Scene();
   private readonly garageTurntable = new THREE.Group();
   private garageCarRig: CarVisualRig | null = null;
+  private garageLoadSeq = 0;
+  private garageReady = false;
   private studioEnvMap: THREE.Texture | null = null;
   private outdoorEnvMap: THREE.Texture | null = null;
   private raceSun: THREE.DirectionalLight | null = null;
@@ -116,6 +127,7 @@ export class RacingEngine {
   private raceOrbitYaw = 0; // 0 = behind car, Math.PI = directly in front looking at car's nose!
   private raceOrbitPitch = 0.34;
   private raceOrbitDist = 7.0;
+  private topDownAerialActive = false;
   private isDraggingOrbit = false;
   private dragLastX = 0;
   private dragLastY = 0;
@@ -132,10 +144,15 @@ export class RacingEngine {
   private mode: RaceMode = 'championship';
   private cameraMode: CameraMode = 'chase';
 
-  // Racers & AI
+  // Racers, AI & Time Attack Ghost Car
   private racers: RacerState[] = [];
   private racerRigs = new Map<string, CarVisualRig>();
   private aiProfiles = new Map<string, AiProfile>();
+  private ghostBestFrames: GhostFrame[] = [];
+  private ghostCurrentFrames: GhostFrame[] = [];
+  private ghostSampleAccum = 0;
+  private ghostMesh: THREE.Group | null = null;
+  private raceLoadSeq = 0;
   private raceTimeMs = 0;
   private countdownTimer = 0;
   private lastBeepSecond = 4;
@@ -233,6 +250,21 @@ export class RacingEngine {
     this.lastTs = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
     this.emitHud();
+
+    // Expose deterministic QA camera hook for automated Playwright visual inspection (top-down & multi-angle Garage!)
+    (window as unknown as Record<string, unknown>).__KSU_QA__ = {
+      setGarageAngles: (yaw: number, pitch: number, dist: number) => {
+        this.garageYaw = yaw;
+        this.garagePitch = pitch;
+        this.garageDist = dist;
+        this.garageAutoSpinPause = 999;
+      },
+      setTopDownAerial: (enabled: boolean) => {
+        this.topDownAerialActive = enabled;
+      },
+      isGarageReady: () => this.garageReady,
+      isRaceReady: () => this.screen === 'racing' && this.racerRigs.size === this.racers.length && this.racers.length > 0,
+    };
   }
 
   private setupGarageStudio(): void {
@@ -375,13 +407,18 @@ export class RacingEngine {
   }
 
   private loadGarageVehicle(id: VehicleId): void {
-    if (this.garageCarRig) {
-      this.garageTurntable.remove(this.garageCarRig.root);
-    }
-    const rig = carAssetLoader.createProceduralRig(id);
-    rig.root.position.set(0, 0.22, 0);
-    this.garageCarRig = rig;
-    this.garageTurntable.add(rig.root);
+    const seq = ++this.garageLoadSeq;
+    this.garageReady = false;
+    void carAssetLoader.loadVehicleRig(id).then((rig) => {
+      if (seq !== this.garageLoadSeq) return;
+      if (this.garageCarRig) {
+        this.garageTurntable.remove(this.garageCarRig.root);
+      }
+      rig.root.position.set(0, 0.2, 0);
+      this.garageCarRig = rig;
+      this.garageTurntable.add(rig.root);
+      this.garageReady = true;
+    });
   }
 
   private bindKeyboardAndResize(): void {
@@ -717,6 +754,11 @@ export class RacingEngine {
       });
     }
 
+    const loadSeq = ++this.raceLoadSeq;
+    this.ghostCurrentFrames = [];
+    this.ghostSampleAccum = 0;
+    this.ghostMesh = null;
+
     const n = this.activeTrack.samples.length;
     roster.forEach((entry, gridIdx) => {
       // Staggered 2x2 F1 starting grid just behind Start/Finish arch
@@ -761,16 +803,30 @@ export class RacingEngine {
       };
       this.racers.push(racer);
 
-      const rig = carAssetLoader.createProceduralRig(entry.vehicleId);
-      rig.root.position.set(racer.x, racer.y, racer.z);
-      rig.root.rotation.y = racer.heading;
-      this.raceScene.add(rig.root);
-      this.racerRigs.set(racer.id, rig);
-
       if (!entry.isPlayer) {
         this.aiProfiles.set(racer.id, createAiProfile(gridIdx - 1));
       }
+
+      // Async-load real Blender `.glb` model for every racer on the grid!
+      void carAssetLoader.loadVehicleRig(entry.vehicleId).then((rig) => {
+        if (loadSeq !== this.raceLoadSeq) return;
+        rig.root.position.set(racer.x, racer.y, racer.z);
+        rig.root.rotation.y = racer.heading;
+        this.raceScene.add(rig.root);
+        this.racerRigs.set(racer.id, rig);
+        this.syncHeadlightBeams();
+      });
     });
+
+    // In Time Attack mode, prepare the translucent cyan holographic Ghost Car from the real `.glb`!
+    if (this.mode === 'time_attack') {
+      void carAssetLoader.loadGhostCar(this.vehicleId).then((ghost) => {
+        if (loadSeq !== this.raceLoadSeq) return;
+        ghost.visible = this.ghostBestFrames.length > 1;
+        this.ghostMesh = ghost;
+        this.raceScene.add(ghost);
+      });
+    }
 
     // Snap chase camera behind player immediately
     const player = this.racers[0];
@@ -863,7 +919,12 @@ export class RacingEngine {
       this.renderPass.scene = this.garageScene;
       this.composer.render();
     } else if (this.activeTrack) {
-      if (this.screen === 'racing') {
+      if (this.topDownAerialActive) {
+        this.camera.fov = 48;
+        this.camera.updateProjectionMatrix();
+        this.camera.position.set(0, 425, 0.1);
+        this.camera.lookAt(0, 0, 0);
+      } else if (this.screen === 'racing') {
         this.updateRace(dt);
       } else {
         this.updateEffects(dt);
@@ -887,7 +948,7 @@ export class RacingEngine {
       this.composer.render();
 
       // Render Live KSÜ ADAS Rear-View Camera Picture-in-Picture Mirror!
-      if (this.rearCamEnabled && (this.screen === 'racing' || this.screen === 'paused') && this.racers[0]) {
+      if (!this.topDownAerialActive && this.rearCamEnabled && (this.screen === 'racing' || this.screen === 'paused') && this.racers[0]) {
         this.renderRearViewMirror(this.racers[0]);
       }
     }
@@ -961,6 +1022,18 @@ export class RacingEngine {
         }
         if (res.crossedLap) {
           this.audio.playLapChime();
+          if (this.mode === 'time_attack' && this.ghostCurrentFrames.length > 8) {
+            // Save best lap telemetry for the live cyan Ghost Car!
+            if (
+              this.ghostBestFrames.length === 0 ||
+              (racer.bestLapMs !== null &&
+                this.ghostCurrentFrames[this.ghostCurrentFrames.length - 1].tMs <= racer.bestLapMs + 120)
+            ) {
+              this.ghostBestFrames = [...this.ghostCurrentFrames];
+              if (this.ghostMesh) this.ghostMesh.visible = true;
+            }
+            this.ghostCurrentFrames = [];
+          }
           if (racer.bestLapMs !== null) {
             const prevRec = this.records.bestLaps[this.trackId];
             if (prevRec === undefined || racer.bestLapMs < prevRec) {
@@ -1087,6 +1160,43 @@ export class RacingEngine {
       this.rearCamEnabled,
       this.lastRegenActive
     );
+
+    // Time Attack Ghost Car recording & smooth playback along best lap!
+    if (this.mode === 'time_attack') {
+      const lapElapsed = Math.max(0, this.raceTimeMs - player.lapStartTime);
+      this.ghostSampleAccum += dt;
+      if (this.ghostSampleAccum >= 0.065) {
+        this.ghostSampleAccum = 0;
+        this.ghostCurrentFrames.push({
+          tMs: lapElapsed,
+          x: player.x,
+          y: player.y,
+          z: player.z,
+          heading: player.heading,
+          driftAngle: player.driftAngle,
+        });
+      }
+      if (this.ghostMesh && this.ghostBestFrames.length > 1) {
+        this.ghostMesh.visible = true;
+        const frames = this.ghostBestFrames;
+        const maxT = frames[frames.length - 1].tMs;
+        const tQuery = maxT > 100 ? lapElapsed % maxT : 0;
+        let idx = 0;
+        while (idx < frames.length - 2 && frames[idx + 1].tMs < tQuery) idx++;
+        const a = frames[idx];
+        const b = frames[idx + 1];
+        const f = Math.max(0, Math.min(1, (tQuery - a.tMs) / Math.max(1, b.tMs - a.tMs)));
+        this.ghostMesh.position.set(
+          a.x + (b.x - a.x) * f,
+          a.y + (b.y - a.y) * f,
+          a.z + (b.z - a.z) * f
+        );
+        let dH = b.heading + b.driftAngle - (a.heading + a.driftAngle);
+        while (dH > Math.PI) dH -= Math.PI * 2;
+        while (dH < -Math.PI) dH += Math.PI * 2;
+        this.ghostMesh.rotation.y = a.heading + a.driftAngle + dH * f;
+      }
+    }
 
     // Update EV Motor & Tire Drift Audio
     this.audio.updateTelemetry(

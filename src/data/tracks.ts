@@ -1,5 +1,5 @@
 import { TrackId, TrackSpec } from '../game/types';
-import { AVSAR_WAYPOINTS } from './avsarSatelliteData';
+import trackSpline from './track_spline.json';
 
 /**
  * 3 Kahramanmaraş closed-circuit racing tracks.
@@ -19,7 +19,7 @@ export const TRACKS: Record<TrackId, TrackSpec> = {
     fogColor: 0xb7d2e8,
     fogDensity: 0.0014,
     groundColor: 0x6c7a52,
-    waypoints: AVSAR_WAYPOINTS,
+    waypoints: trackSpline.waypoints,
   },
 
   ahirdagi: {

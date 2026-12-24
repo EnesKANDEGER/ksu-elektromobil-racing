@@ -45,14 +45,29 @@ test('All 5 real KSÜ vehicles are defined in vehicles.ts', () => {
   }
 });
 
-// 3. CarAssetLoader Modular GLB/STL Interface Verification
-test('CarAssetLoader exports modular GLB/STL loader API', () => {
+// 3. Blender 5.3 High-Poly .glb Models & CarAssetLoader Verification
+test('All 5 real Blender .glb models exist with high-poly geometry & CarAssetLoader loads them', () => {
+  const manifestPath = path.join(REPO_ROOT, 'public', 'models', 'models_manifest.json');
+  assert.ok(fs.existsSync(manifestPath), 'public/models/models_manifest.json must exist');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+  assert.equal(manifest.length, 5, 'Exactly 5 KSÜ .glb models required');
+  for (const entry of manifest) {
+    const glbPath = path.join(REPO_ROOT, 'public', 'models', entry.file);
+    assert.ok(fs.existsSync(glbPath), `Missing .glb file: ${entry.file}`);
+    assert.ok(entry.triangles >= 40000, `${entry.file} must be high-poly (>=40k tris, got ${entry.triangles})`);
+  }
+  const satPath = path.join(REPO_ROOT, 'public', 'textures', 'ksu_satellite.jpg');
+  assert.ok(fs.existsSync(satPath), 'public/textures/ksu_satellite.jpg must exist');
+  const splinePath = path.join(REPO_ROOT, 'src', 'data', 'track_spline.json');
+  assert.ok(fs.existsSync(splinePath), 'src/data/track_spline.json must exist');
+
   const loaderPath = path.join(REPO_ROOT, 'src', 'game', 'carAssetLoader.ts');
   assert.ok(fs.existsSync(loaderPath), 'src/game/carAssetLoader.ts must exist');
   const src = fs.readFileSync(loaderPath, 'utf-8');
   assert.ok(src.includes('GLTFLoader'), 'CarAssetLoader must support GLTF/GLB');
   assert.ok(src.includes('STLLoader'), 'CarAssetLoader must support STL');
   assert.ok(src.includes('loadVehicleRig'), 'CarAssetLoader must expose loadVehicleRig');
+  assert.ok(src.includes('loadGhostCar'), 'CarAssetLoader must expose Time Attack loadGhostCar');
 });
 
 // 4. EV Torque Curve, Regen Braking & 100 km Range Math Invariants
