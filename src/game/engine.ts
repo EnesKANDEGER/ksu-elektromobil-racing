@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import { TRACKS } from '../data/tracks';
 import { VEHICLES } from '../data/vehicles';
@@ -63,6 +67,9 @@ function saveRecords(rec: StoredRecords): void {
 
 export class RacingEngine {
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly composer: EffectComposer;
+  private readonly renderPass: RenderPass;
+  private readonly bloomPass: UnrealBloomPass;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly audio: EvAudioSynth;
   private readonly onHud: (snap: HudSnapshot) => void;
@@ -75,6 +82,7 @@ export class RacingEngine {
   private garageCarRig: CarVisualRig | null = null;
   private studioEnvMap: THREE.Texture | null = null;
   private outdoorEnvMap: THREE.Texture | null = null;
+  private raceSun: THREE.DirectionalLight | null = null;
 
   // Interactive 360° Mouse & Touch Orbit Camera State (Garage + Live Race!)
   private garageYaw = 0.65;
@@ -179,6 +187,22 @@ export class RacingEngine {
       900
     );
 
+    // HDR Selective Bloom Post-Processing Pipeline (only HDR LEDs, DRLs, brake lights & sun glints glow!)
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.composer.setSize(window.innerWidth, window.innerHeight);
+    this.renderPass = new RenderPass(this.garageScene, this.camera);
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.34,
+      0.42,
+      0.92
+    );
+    const outputPass = new OutputPass();
+    this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(outputPass);
+
     this.studioEnvMap = createStudioEnvironment(this.renderer);
     this.garageScene.environment = this.studioEnvMap;
 
@@ -233,11 +257,30 @@ export class RacingEngine {
 
     const glowRing = new THREE.Mesh(
       new THREE.TorusGeometry(3.26, 0.045, 10, 64),
-      new THREE.MeshBasicMaterial({ color: 0xff5a00 })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.0, 0.72, 0.05) })
     );
     glowRing.rotation.x = Math.PI / 2;
     glowRing.position.y = 0.22;
     this.garageTurntable.add(glowRing);
+
+    // Overhead motorsport showroom softbox light panels (cast crisp specular highlights across obsidian clearcoat!)
+    const softboxMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(1.45, 1.52, 1.65),
+    });
+    const softboxFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x161b26,
+      roughness: 0.4,
+      metalness: 0.8,
+    });
+    for (const xPos of [-2.4, 2.4]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.06, 5.4), softboxMat);
+      panel.position.set(xPos, 4.35, 0);
+      panel.rotation.z = xPos < 0 ? -0.22 : 0.22;
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.09, 5.55), softboxFrameMat);
+      frame.position.set(xPos, 4.41, 0);
+      frame.rotation.z = xPos < 0 ? -0.22 : 0.22;
+      this.garageScene.add(panel, frame);
+    }
 
     this.garageScene.add(this.garageTurntable);
   }
@@ -258,8 +301,12 @@ export class RacingEngine {
       const h = Math.max(1, window.innerHeight);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.renderer.setPixelRatio(dpr);
       this.renderer.setSize(w, h, false);
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+      this.bloomPass.setSize(w, h);
     });
 
     window.addEventListener('keydown', (e) => {
@@ -479,19 +526,23 @@ export class RacingEngine {
     const hemi = new THREE.HemisphereLight(0xf8fafc, 0x4b5d3b, 0.88);
     this.raceScene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff4d6, 1.65);
-    sun.position.set(120, 180, 90);
+    const sun = new THREE.DirectionalLight(0xfff4d6, 1.75);
+    sun.position.set(45, 72, 34);
     sun.castShadow = true;
     const shadowRes = this.isTouchDevice ? 1024 : 2048;
     sun.shadow.mapSize.set(shadowRes, shadowRes);
-    sun.shadow.camera.near = 10;
-    sun.shadow.camera.far = 520;
-    sun.shadow.camera.left = -220;
-    sun.shadow.camera.right = 220;
-    sun.shadow.camera.top = 220;
-    sun.shadow.camera.bottom = -220;
-    sun.shadow.bias = -0.0005;
+    sun.shadow.camera.near = 5;
+    sun.shadow.camera.far = 210;
+    // Tight player-tracking shadow frustum for razor-sharp shadows on the car, wheels & nearby structures
+    sun.shadow.camera.left = -56;
+    sun.shadow.camera.right = 56;
+    sun.shadow.camera.top = 56;
+    sun.shadow.camera.bottom = -56;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
     this.raceScene.add(sun);
+    this.raceScene.add(sun.target);
+    this.raceSun = sun;
 
     this.raceOrbitYaw = 0;
     this.raceOrbitPitch = 0.34;
@@ -660,7 +711,8 @@ export class RacingEngine {
         Math.cos(this.garageYaw) * horiz
       );
       this.camera.lookAt(0, 0.82, 0);
-      this.renderer.render(this.garageScene, this.camera);
+      this.renderPass.scene = this.garageScene;
+      this.composer.render();
     } else if (this.activeTrack) {
       if (this.screen === 'racing') {
         this.updateRace(dt);
@@ -670,7 +722,13 @@ export class RacingEngine {
           this.updateCamera(this.racers[0], dt);
         }
       }
-      this.renderer.render(this.raceScene, this.camera);
+      if (this.raceSun && this.racers[0]) {
+        const p = this.racers[0];
+        this.raceSun.target.position.set(p.x, p.y, p.z);
+        this.raceSun.position.set(p.x + 42, p.y + 68, p.z + 32);
+      }
+      this.renderPass.scene = this.raceScene;
+      this.composer.render();
     }
 
     this.rafId = requestAnimationFrame(this.loop);
@@ -808,10 +866,14 @@ export class RacingEngine {
       rig.frontLeftPivot.rotation.y = racer.steerAngle;
       rig.frontRightPivot.rotation.y = racer.steerAngle;
 
-      // Brake light & ERS strip visuals
+      // HDR Brake light & ERS strip visuals (triggers realistic red tail-light bloom on braking!)
       const braking = racer.isPlayer ? playerInputs.brake : racer.speed < 18;
       for (const bl of rig.brakeLights) {
-        bl.color.setHex(braking ? 0xff1e1e : 0x771111);
+        if (braking) {
+          bl.color.setRGB(2.8, 0.14, 0.1);
+        } else {
+          bl.color.setRGB(0.75, 0.06, 0.05);
+        }
       }
       for (const glow of rig.ersGlow) {
         glow.visible = racer.ersActive;

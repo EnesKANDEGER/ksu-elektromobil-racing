@@ -18,181 +18,303 @@ function toTexture(canvas: HTMLCanvasElement, rx = 1, ry = 1): THREE.CanvasTextu
 }
 
 /**
- * High-resolution KSÜ Elektromobil #20 Unified Wrap Livery Texture (1024x1024):
- * UV Convention for the sculpted teardrop coupe mesh:
- *   u = 0.0 -> rear tail (-Z), u = 1.0 -> front nose (+Z)
- *   v = 0.0 -> left bottom sill, v = 0.5 -> roof/hood centerline, v = 1.0 -> right bottom sill
- * This wraps ALL graphics seamlessly across the curved 3D shell with zero floating decal seams!
+ * ULTRA-HD 2048x2048 KSÜ Elektromobil #20 Unified Body Texture + Matching Roughness Map!
+ * Mirrors EVERY detail from the 2 real KSÜ #20 reference photographs:
+ *  - Mirror-gloss obsidian black base paint (very low roughness = 0.09)
+ *  - Hood: crisp white square #20 race plate + red-white TEKNOFEST/TÜBİTAK upper-right decal + hood shut-lines
+ *  - Front fenders: sharp angular bright-orange wireframe network radiating from headlight surround
+ *  - Mid-door: large metallic satin-silver shattered polygons + flush door shut-lines + 'brt' + Turkish flag rocker decal
+ *  - Rear quarter & wheel arch: 30+ dense irregular bright-orange mosaic shards + solid orange trailing arch arc + upper C-pillar silver polygons
  */
-export function makeKsu20UnifiedBodyTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(1024, 1024);
+export function makeKsu20UltraTextures(): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const S = 2048;
+  const [c, ctx] = makeCanvas(S, S);
+  const [rc, rctx] = makeCanvas(S, S);
 
-  // Glossy deep obsidian black base
-  ctx.fillStyle = '#080a0f';
-  ctx.fillRect(0, 0, 1024, 1024);
+  // Base glossy obsidian black paint (roughness 0.09 -> dark grey #181818 in roughness map)
+  ctx.fillStyle = '#07090e';
+  ctx.fillRect(0, 0, S, S);
+  rctx.fillStyle = '#181818';
+  rctx.fillRect(0, 0, S, S);
 
-  // Helper to paint symmetrically on Left (v: 0..0.42) and Right (v: 0.58..1.0) flanks
-  const paintSideFlank = (isRight: boolean) => {
-    ctx.save();
-    if (isRight) {
-      // Mirror vertically around centerline v = 512
-      ctx.translate(0, 1024);
-      ctx.scale(1, -1);
+  // Subtle metallic clearcoat micro-flake depth
+  for (let i = 0; i < 6000; i++) {
+    const x = (i * 197) % S;
+    const y = (i * 313 + Math.floor(i / 256) * 41) % S;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.018)' : 'rgba(20,30,50,0.025)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Paint left (v: 0..0.44) & right (v: 0.56..1.0) flanks symmetrically
+  const paintFlank = (isRight: boolean) => {
+    const applyFlip = (context: CanvasRenderingContext2D) => {
+      context.save();
+      if (isRight) {
+        context.translate(0, S);
+        context.scale(1, -1);
+      }
+    };
+    applyFlip(ctx);
+    applyFlip(rctx);
+
+    // 1. Front Fender Sharp Orange Wireframe Geometric Lines (Photo 1 & 2)
+    const drawOrangeWireframe = (context: CanvasRenderingContext2D, color: string) => {
+      context.strokeStyle = color;
+      context.lineWidth = 12;
+      context.lineJoin = 'miter';
+      context.lineCap = 'butt';
+      context.beginPath();
+      // Main intersecting triangle web over front wheel arch & nose fender
+      context.moveTo(1955, 650);
+      context.lineTo(1745, 520);
+      context.lineTo(1540, 745);
+      context.lineTo(1350, 445);
+      context.lineTo(1180, 520);
+
+      context.moveTo(1900, 380);
+      context.lineTo(1640, 625);
+      context.lineTo(1435, 310);
+      context.lineTo(1275, 420);
+
+      context.moveTo(1820, 560);
+      context.lineTo(1585, 430);
+      context.lineTo(1405, 595);
+      context.lineTo(1160, 465);
+
+      context.moveTo(1680, 340);
+      context.lineTo(1480, 510);
+      context.lineTo(1310, 290);
+
+      // Long sharp dart streaking back into the door (visible in Photo 2!)
+      context.moveTo(1355, 455);
+      context.lineTo(1065, 525);
+      context.moveTo(1265, 340);
+      context.lineTo(1145, 605);
+      context.stroke();
+
+      // Secondary thinner bright orange accent lines
+      context.lineWidth = 7;
+      context.beginPath();
+      context.moveTo(1860, 760);
+      context.lineTo(1615, 775);
+      context.lineTo(1395, 695);
+      context.stroke();
+    };
+    drawOrangeWireframe(ctx, '#ff5900');
+    drawOrangeWireframe(rctx, '#464646');
+
+    // 2. Center Door & Upper C-Pillar Satin Metallic Silver Polygons (Photo 2!)
+    const silverPolys: Array<Array<[number, number]>> = [
+      // Lower door big iconic silver shards
+      [[945, 220], [1085, 175], [1120, 315], [968, 352]],
+      [[1098, 338], [1195, 385], [1110, 462], [1042, 415]],
+      [[815, 170], [935, 205], [898, 342], [782, 282]],
+      [[865, 368], [978, 395], [935, 488], [848, 452]],
+      [[755, 325], [835, 355], [798, 432]],
+      [[985, 475], [1048, 520], [968, 555]],
+      [[692, 498], [820, 475], [855, 595], [715, 615]],
+      // Upper C-pillar bold metallic silver polygonal mosaic (very prominent in Photo 2!)
+      [[488, 632], [638, 592], [685, 725], [520, 745]],
+      [[350, 610], [472, 570], [496, 694], [368, 712]],
+      [[242, 582], [336, 548], [326, 650], [238, 642]],
+      [[156, 548], [228, 520], [218, 602]],
+    ];
+    for (const poly of silverPolys) {
+      const drawPoly = (context: CanvasRenderingContext2D, fill: string) => {
+        context.fillStyle = fill;
+        context.beginPath();
+        context.moveTo(poly[0][0], poly[0][1]);
+        for (let i = 1; i < poly.length; i++) context.lineTo(poly[i][0], poly[i][1]);
+        context.closePath();
+        context.fill();
+      };
+      drawPoly(ctx, '#c0c4cc');
+      drawPoly(rctx, '#585858'); // Slightly satin vinyl decal sheen
     }
 
-    // 1. Front Fender Sharp Orange Wireframe Geometric Lines (u: 0.62..0.98, v: 0.06..0.40)
-    ctx.strokeStyle = '#ff5a00';
-    ctx.lineWidth = 6.5;
-    ctx.lineJoin = 'miter';
+    // 3. Dense Rear Quarter & Wheel Arch Bright Orange Mosaic Shards (Photo 2!)
+    const orangePolys: Array<Array<[number, number]>> = [
+      [[760, 365], [848, 342], [832, 422], [768, 414]],
+      [[680, 302], [764, 282], [752, 370], [678, 362]],
+      [[620, 388], [710, 374], [722, 470], [632, 466]],
+      [[526, 322], [630, 294], [646, 394], [542, 402]],
+      [[502, 426], [606, 414], [590, 514], [514, 506]],
+      [[404, 348], [510, 322], [522, 422], [414, 434]],
+      [[382, 446], [494, 434], [482, 534], [394, 530]],
+      [[282, 370], [390, 350], [386, 450], [294, 462]],
+      [[270, 470], [374, 462], [362, 554], [278, 542]],
+      [[182, 394], [282, 382], [270, 490], [190, 494]],
+      [[108, 422], [190, 406], [178, 514], [102, 502]],
+      [[48, 448], [116, 436], [108, 520], [42, 512]],
+      // Additional fine mosaic fragments around rear fender crest
+      [[448, 548], [534, 532], [518, 588], [452, 594]],
+      [[312, 560], [408, 545], [396, 598], [318, 596]],
+      [[644, 488], [718, 476], [702, 532], [648, 526]],
+      [[548, 224], [634, 212], [618, 286], [538, 280]],
+      [[662, 186], [742, 200], [722, 276], [646, 266]],
+      // Iconic thick solid orange trailing rear wheel-arch band (Photo 2!)
+      [[168, 178], [294, 232], [332, 356], [248, 368], [212, 266], [128, 224]],
+      // Small orange shard near rear upper C-pillar
+      [[405, 725], [472, 704], [462, 756]],
+    ];
+    for (const poly of orangePolys) {
+      const drawPoly = (context: CanvasRenderingContext2D, fill: string) => {
+        context.fillStyle = fill;
+        context.beginPath();
+        context.moveTo(poly[0][0], poly[0][1]);
+        for (let i = 1; i < poly.length; i++) context.lineTo(poly[i][0], poly[i][1]);
+        context.closePath();
+        context.fill();
+      };
+      drawPoly(ctx, '#ff5900');
+      drawPoly(rctx, '#424242');
+    }
+
+    // 4. Crisp Door Shut-Lines (subtle dark seam + glint)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(980, 320);
-    ctx.lineTo(860, 260);
-    ctx.lineTo(745, 365);
-    ctx.lineTo(660, 225);
-    ctx.moveTo(940, 185);
-    ctx.lineTo(815, 315);
-    ctx.lineTo(710, 145);
-    ctx.lineTo(615, 210);
-    ctx.moveTo(895, 290);
-    ctx.lineTo(785, 215);
-    ctx.lineTo(680, 295);
-    ctx.moveTo(760, 195);
-    ctx.lineTo(585, 240);
+    ctx.moveTo(1235, 115);
+    ctx.lineTo(1245, 565);
+    ctx.moveTo(765, 115);
+    ctx.lineTo(758, 635);
     ctx.stroke();
 
-    // Subtle orange hood crease accent
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(920, 388);
-    ctx.lineTo(780, 392);
-    ctx.lineTo(665, 345);
-    ctx.stroke();
-
-    // 2. Center Door & Upper C-Pillar Metallic Silver Shattered Polygons (u: 0.28..0.60)
-    const silverShards: Array<Array<[number, number]>> = [
-      [[480, 120], [545, 95], [560, 165], [492, 180]],
-      [[548, 172], [595, 195], [555, 232]],
-      [[415, 92], [472, 110], [452, 178], [395, 145]],
-      [[440, 192], [496, 205], [475, 248]],
-      [[345, 260], [412, 245], [428, 305], [358, 316]],
-      // C-pillar upper silver shards (seen in Photo 2!)
-      [[245, 315], [322, 298], [342, 362], [260, 372]],
-      [[175, 305], [238, 286], [248, 346], [184, 355]],
-      [[125, 292], [170, 275], [164, 324]],
-    ];
-    ctx.fillStyle = '#b4bac4';
-    for (const poly of silverShards) {
-      ctx.beginPath();
-      ctx.moveTo(poly[0][0], poly[0][1]);
-      for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // 3. Rear Quarter & Wheel Arch Dense Bright Orange Mosaic (u: 0.04..0.44)
-    const orangeShards: Array<Array<[number, number]>> = [
-      [[382, 185], [426, 172], [418, 212], [386, 208]],
-      [[342, 152], [384, 142], [378, 186], [340, 182]],
-      [[312, 195], [356, 188], [362, 236], [318, 234]],
-      [[264, 162], [316, 148], [324, 198], [272, 202]],
-      [[252, 214], [304, 208], [296, 258], [258, 254]],
-      [[202, 175], [256, 162], [262, 212], [208, 218]],
-      [[192, 224], [248, 218], [242, 268], [198, 266]],
-      [[142, 186], [196, 176], [194, 226], [148, 232]],
-      [[136, 236], [188, 232], [182, 278], [140, 272]],
-      [[92, 198], [142, 192], [136, 246], [96, 248]],
-      [[55, 212], [96, 204], [90, 258], [52, 252]],
-      // Bold orange trailing rear arch band
-      [[84, 92], [146, 118], [164, 178], [122, 184], [104, 134], [64, 112]],
-      [[330, 96], [368, 102], [358, 142], [322, 136]],
-    ];
-    ctx.fillStyle = '#ff5a00';
-    for (const poly of orangeShards) {
-      ctx.beginPath();
-      ctx.moveTo(poly[0][0], poly[0][1]);
-      for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // 4. Lower Rocker Panel "brt" + mini Turkish flag badge (u: 0.36..0.46, v: 0.05..0.11)
+    // 5. Rocker Panel "brt" + Turkish Flag Badge (exact location in Photo 2!)
     ctx.save();
-    ctx.translate(425, 66);
-    if (isRight) {
-      ctx.scale(1, -1);
-    }
+    ctx.translate(845, 124);
+    if (isRight) ctx.scale(1, -1);
     ctx.fillStyle = '#dc2626';
     ctx.beginPath();
-    ctx.moveTo(-26, -8);
-    ctx.lineTo(-13, 0);
-    ctx.lineTo(-26, 8);
+    ctx.moveTo(-48, -14);
+    ctx.lineTo(-24, 0);
+    ctx.lineTo(-48, 14);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 20px sans-serif';
+    ctx.font = 'bold 38px sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.fillText('brt', -9, 1);
+    ctx.fillText('brt', -18, 2);
     ctx.fillStyle = '#dc2626';
-    ctx.fillRect(28, -5, 14, 5);
+    ctx.fillRect(54, -10, 28, 10);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(28, 1, 14, 3);
+    ctx.fillRect(54, 1, 28, 6);
     ctx.restore();
 
     ctx.restore();
+    rctx.restore();
   };
 
-  paintSideFlank(false);
-  paintSideFlank(true);
+  paintFlank(false);
+  paintFlank(true);
 
-  // 5. Center Hood Graphics (u: 0.72..0.94, centered around v = 512)
-  // Rotate so top of "20" faces windshield (-u) and reads cleanly from front of car!
+  // 6. Hood Race Plate (#20) + Red-White TEKNOFEST/TÜBİTAK Sticker (Photo 1!)
   ctx.save();
-  ctx.translate(840, 512);
+  ctx.translate(1680, 1024);
   ctx.rotate(-Math.PI / 2);
 
-  // Red-white TEKNOFEST / TÜBİTAK sticker at upper hood cowl
+  // Red-white TEKNOFEST / TÜBİTAK sticker placed slightly right/upper on hood (matching Photo 1!)
   ctx.fillStyle = '#dc2626';
-  ctx.fillRect(-52, -108, 104, 24);
+  ctx.fillRect(108, -238, 178, 52);
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(-52, -84, 104, 16);
+  ctx.fillRect(108, -186, 178, 36);
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 12px sans-serif';
+  ctx.font = '900 22px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('TEKNOFEST', 0, -96);
+  ctx.fillText('TEKNOFEST', 197, -212);
   ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 9.5px sans-serif';
-  ctx.fillText('TÜBİTAK • KSÜ', 0, -76);
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText('TÜBİTAK • KSÜ', 197, -168);
 
-  // White square race number plate with crisp black "20"
+  // Centered White Square Race Number Plate with Bold Black "20"
   ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(-58, -56, 116, 112);
+  ctx.fillRect(-124, -124, 248, 236);
   ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(-58, -56, 116, 112);
+  ctx.lineWidth = 5;
+  ctx.strokeRect(-124, -124, 248, 236);
 
+  // Header & Footer micro-text inside race plate
   ctx.fillStyle = '#1e293b';
-  ctx.font = 'bold 9px sans-serif';
-  ctx.fillText('EFFICIENCY CHALLENGE', 0, -40);
+  ctx.font = 'bold 17px sans-serif';
+  ctx.fillText('EFFICIENCY CHALLENGE', 0, -94);
+  ctx.fillStyle = '#475569';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.fillText('ELEKTRİKLİ ARAÇ YARIŞLARI', 0, 86);
 
-  ctx.fillStyle = '#0a0c12';
-  ctx.font = '900 72px sans-serif';
-  ctx.fillText('20', 0, 12);
+  // Crisp bold "20"
+  ctx.fillStyle = '#090b10';
+  ctx.font = '900 144px sans-serif';
+  ctx.fillText('20', 0, 6);
 
   ctx.restore();
 
-  // Subtle hood panel shut-line around nose
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-  ctx.lineWidth = 2;
+  // Make white plate slightly less mirror-glossy than paint
+  rctx.save();
+  rctx.translate(1680, 1024);
+  rctx.rotate(-Math.PI / 2);
+  rctx.fillStyle = '#505050';
+  rctx.fillRect(-124, -124, 248, 236);
+  rctx.fillRect(108, -238, 178, 88);
+  rctx.restore();
+
+  // Hood U-shaped panel shut-line on nose (clearly visible in Photo 1!)
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.moveTo(920, 420);
-  ctx.quadraticCurveTo(950, 512, 920, 604);
+  ctx.moveTo(1480, 790);
+  ctx.lineTo(1810, 815);
+  ctx.quadraticCurveTo(1865, 1024, 1810, 1233);
+  ctx.lineTo(1480, 1258);
   ctx.stroke();
 
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+
+  const roughnessMap = new THREE.CanvasTexture(rc);
+  roughnessMap.anisotropy = 4;
+
+  return { map, roughnessMap };
+}
+
+/** Windshield interior sponsor sun-strip decal (seen through windshield in Photo 1!) */
+export function makeWindshieldStripTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 128);
+  ctx.clearRect(0, 0, 512, 128);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+  ctx.fillRect(0, 0, 512, 56);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('KSÜ • MİLLİ TEKNOLOJİ ATÖLYESİ • #20', 256, 28);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
   return tex;
+}
+
+/** Realistic radial tire tread bump texture */
+export function makeTireTreadTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 256);
+  ctx.fillStyle = '#20232a';
+  ctx.fillRect(0, 0, 128, 256);
+  ctx.strokeStyle = '#090b0f';
+  ctx.lineWidth = 5;
+  for (let y = 0; y < 256; y += 22) {
+    ctx.beginPath();
+    ctx.moveTo(10, y);
+    ctx.lineTo(54, y + 10);
+    ctx.moveTo(118, y);
+    ctx.lineTo(74, y + 10);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#0c0e13';
+  ctx.fillRect(58, 0, 12, 256);
+  return toTexture(c, 1, 6);
 }
 
 /** Carbon fiber weave texture for spoilers, splitters, and Alya Aero prototype */
@@ -217,7 +339,7 @@ export function makeAsphaltTextures(): { map: THREE.CanvasTexture; bumpMap: THRE
   const [c, ctx] = makeCanvas(512, 512);
   const [bc, bctx] = makeCanvas(512, 512);
 
-  ctx.fillStyle = '#2a2e36';
+  ctx.fillStyle = '#292d35';
   ctx.fillRect(0, 0, 512, 512);
   bctx.fillStyle = '#808080';
   bctx.fillRect(0, 0, 512, 512);
@@ -228,21 +350,18 @@ export function makeAsphaltTextures(): { map: THREE.CanvasTexture; bumpMap: THRE
     const bright = i % 2 === 0;
     ctx.fillStyle = bright ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.11)';
     ctx.fillRect(x, y, 2, 2);
-    bctx.fillStyle = bright ? '#b4b4b4' : '#4a4a4a';
+    bctx.fillStyle = bright ? '#b8b8b8' : '#454545';
     bctx.fillRect(x, y, 2, 2);
   }
 
-  // Polished dark rubber tire tracks along racing lanes
   ctx.fillStyle = 'rgba(12, 15, 20, 0.34)';
   ctx.fillRect(108, 0, 78, 512);
   ctx.fillRect(326, 0, 78, 512);
 
-  // Crisp outer white boundary lines
   ctx.fillStyle = '#f1f5f9';
   ctx.fillRect(16, 0, 13, 512);
   ctx.fillRect(483, 0, 13, 512);
 
-  // Center dashed road divider
   ctx.fillStyle = 'rgba(248, 250, 252, 0.82)';
   for (let y = 24; y < 512; y += 128) {
     ctx.fillRect(251, y, 10, 68);
@@ -258,7 +377,6 @@ export function makeAsphaltTextures(): { map: THREE.CanvasTexture; bumpMap: THRE
   return { map, bumpMap };
 }
 
-/** Procedural red-white racing kerb texture */
 export function makeKerbTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(64, 256);
   for (let y = 0; y < 256; y += 64) {
@@ -268,7 +386,6 @@ export function makeKerbTexture(): THREE.CanvasTexture {
   return toTexture(c, 1, 1);
 }
 
-/** Procedural terracotta roof tiles texture for KSÜ campus faculties */
 export function makeTerracottaRoofTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 256);
   ctx.fillStyle = '#a83e2b';
@@ -285,13 +402,11 @@ export function makeTerracottaRoofTexture(): THREE.CanvasTexture {
   return toTexture(c, 4, 3);
 }
 
-/** Procedural university campus facade (beige stone + reflective windows + architectural piers) */
 export function makeBuildingFacadeTexture(baseHex = '#e6dcc8', accentHex = '#b84a39'): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 256);
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, 256, 256);
 
-  // Subtle architectural stone bands
   ctx.fillStyle = 'rgba(60, 50, 40, 0.14)';
   for (let y = 0; y < 256; y += 64) {
     ctx.fillRect(0, y, 256, 7);
@@ -310,8 +425,7 @@ export function makeBuildingFacadeTexture(baseHex = '#e6dcc8', accentHex = '#b84
       wGrad.addColorStop(1, '#334155');
       ctx.fillStyle = wGrad;
       ctx.fillRect(wx, wy, 26, 34);
-      // Sky reflection diagonal glint
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.32)';
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.34)';
       ctx.beginPath();
       ctx.moveTo(wx + 2, wy + 2);
       ctx.lineTo(wx + 16, wy + 2);
@@ -327,7 +441,6 @@ export function makeBuildingFacadeTexture(baseHex = '#e6dcc8', accentHex = '#b84
   return toTexture(c, 2, 1);
 }
 
-/** Procedural KSÜ GP Start/Finish Banner texture */
 export function makeStartBannerTexture(title: string): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(1024, 192);
   ctx.fillStyle = '#0c1220';
@@ -362,7 +475,6 @@ export function makeStartBannerTexture(title: string): THREE.CanvasTexture {
   return tex;
 }
 
-/** Corner chevron warning arrow sign texture */
 export function makeChevronSignTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(128, 128);
   ctx.fillStyle = '#0f172a';
@@ -380,19 +492,17 @@ export function makeChevronSignTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Soft radial AO contact shadow texture placed directly underneath cars */
 export function makeContactShadowTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 256);
-  const grad = ctx.createRadialGradient(128, 128, 22, 128, 128, 120);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.82)');
-  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.45)');
+  const grad = ctx.createRadialGradient(128, 128, 24, 128, 128, 122);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.88)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.48)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
   return new THREE.CanvasTexture(c);
 }
 
-/** Procedural ground terrain texture */
 export function makeGroundTexture(baseHex: string, speckHex: string): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 256);
   ctx.fillStyle = baseHex;
@@ -406,7 +516,6 @@ export function makeGroundTexture(baseHex: string, speckHex: string): THREE.Canv
   return toTexture(c, 48, 48);
 }
 
-/** Procedural turquoise sparkling reservoir water texture for Menzelet Dam */
 export function makeWaterTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 256);
   ctx.fillStyle = '#0ea5b7';
