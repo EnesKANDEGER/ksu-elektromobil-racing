@@ -11,6 +11,7 @@ import { EvAudioSynth } from './audio';
 import { buildVehicleRig } from './carModels';
 import { createOutdoorEnvironment, createStudioEnvironment } from './environment';
 import { ControlInputs, stepRacerPhysics } from './physics';
+import { makeShowroomFloorPbr, makeSoftSmokeTexture } from './textures';
 import { BuiltTrack, buildTrackWorld } from './trackBuilder';
 import {
   CameraMode,
@@ -25,7 +26,7 @@ import {
 } from './types';
 
 interface SmokeParticle {
-  mesh: THREE.Mesh;
+  sprite: THREE.Sprite;
   vx: number;
   vy: number;
   vz: number;
@@ -83,6 +84,8 @@ export class RacingEngine {
   private studioEnvMap: THREE.Texture | null = null;
   private outdoorEnvMap: THREE.Texture | null = null;
   private raceSun: THREE.DirectionalLight | null = null;
+  private raceSunDir = new THREE.Vector3(0.5, 0.4, 0.5).normalize();
+  private raceCloudDome: THREE.Mesh | null = null;
 
   // Interactive 360° Mouse & Touch Orbit Camera State (Garage + Live Race!)
   private garageYaw = 0.65;
@@ -133,21 +136,16 @@ export class RacingEngine {
     ers: false,
   };
 
-  // Drift Smoke & Skid Marks
+  // Drift Smoke Billboards & Skid Marks
   private smokes: SmokeParticle[] = [];
   private skids: SkidMark[] = [];
   private fxSpawnAccum = 0;
-  private readonly smokeGeo = new THREE.SphereGeometry(0.28, 7, 7);
-  private readonly smokeMat = new THREE.MeshBasicMaterial({
-    color: 0xe2e8f0,
+  private readonly smokeTex = makeSoftSmokeTexture();
+  private readonly skidGeo = new THREE.PlaneGeometry(0.28, 1.0);
+  private readonly skidMat = new THREE.MeshBasicMaterial({
+    color: 0x0b0d12,
     transparent: true,
     opacity: 0.48,
-  });
-  private readonly skidGeo = new THREE.PlaneGeometry(0.26, 0.95);
-  private readonly skidMat = new THREE.MeshBasicMaterial({
-    color: 0x0f1218,
-    transparent: true,
-    opacity: 0.52,
     depthWrite: false,
   });
 
@@ -178,25 +176,25 @@ export class RacingEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.06;
 
     this.camera = new THREE.PerspectiveCamera(
       52,
       window.innerWidth / Math.max(1, window.innerHeight),
       0.1,
-      900
+      2000
     );
 
-    // HDR Selective Bloom Post-Processing Pipeline (only HDR LEDs, DRLs, brake lights & sun glints glow!)
+    // HDR Selective Bloom Post-Processing Pipeline (subtle silky halos on HDR LEDs & sun glints)
     this.composer = new EffectComposer(this.renderer);
     this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.composer.setSize(window.innerWidth, window.innerHeight);
     this.renderPass = new RenderPass(this.garageScene, this.camera);
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.34,
-      0.42,
-      0.92
+      0.28,
+      0.4,
+      0.94
     );
     const outputPass = new OutputPass();
     this.composer.addPass(this.renderPass);
@@ -217,67 +215,137 @@ export class RacingEngine {
   }
 
   private setupGarageStudio(): void {
-    this.garageScene.background = new THREE.Color(0x0b0e14);
-    this.garageScene.fog = new THREE.FogExp2(0x0b0e14, 0.042);
+    this.garageScene.background = new THREE.Color(0x090c12);
+    this.garageScene.fog = new THREE.FogExp2(0x090c12, 0.036);
 
-    const hemi = new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 0.95);
+    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x111827, 0.85);
     this.garageScene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
-    keyLight.position.set(5.5, 8.5, 6.5);
+    const keyLight = new THREE.DirectionalLight(0xfffaf0, 2.05);
+    keyLight.position.set(5.5, 9.2, 6.0);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.left = -5;
+    keyLight.shadow.camera.right = 5;
+    keyLight.shadow.camera.top = 5;
+    keyLight.shadow.camera.bottom = -5;
+    keyLight.shadow.bias = -0.0004;
     this.garageScene.add(keyLight);
 
-    const orangeRim = new THREE.PointLight(0xff5a00, 4.5, 16);
-    orangeRim.position.set(-4.5, 3.2, -3.5);
+    const orangeRim = new THREE.PointLight(0xff6200, 5.2, 16);
+    orangeRim.position.set(-4.8, 3.0, -3.4);
     this.garageScene.add(orangeRim);
 
-    const coolFill = new THREE.PointLight(0x38bdf8, 2.5, 16);
-    coolFill.position.set(4.5, 2.4, -4.5);
+    const coolFill = new THREE.PointLight(0x7dd3fc, 3.2, 16);
+    coolFill.position.set(4.8, 2.8, -4.2);
     this.garageScene.add(coolFill);
 
-    // Reflective dark studio floor
+    // Gran Turismo 7 Polished Architectural Epoxy Concrete Showroom Floor (with normal & roughness joints!)
+    const floorPbr = makeShowroomFloorPbr();
     const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(18, 48),
-      new THREE.MeshStandardMaterial({ color: 0x0f141e, roughness: 0.35, metalness: 0.45 })
+      new THREE.CircleGeometry(20, 64),
+      new THREE.MeshPhysicalMaterial({
+        map: floorPbr.map,
+        normalMap: floorPbr.normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughnessMap: floorPbr.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.25,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.14,
+        envMapIntensity: 1.35,
+      })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.garageScene.add(floor);
 
-    // Illuminated motorsport turntable podium
-    const podium = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.2, 3.45, 0.22, 48),
-      new THREE.MeshStandardMaterial({ color: 0x171d29, roughness: 0.3, metalness: 0.65 })
+    // Curved Architectural Cyclorama Studio Wall + Glowing Vertical LED Accent Columns
+    const wall = new THREE.Mesh(
+      new THREE.CylinderGeometry(14.5, 14.5, 8.5, 48, 1, true),
+      new THREE.MeshStandardMaterial({
+        color: 0x10151f,
+        roughness: 0.75,
+        metalness: 0.2,
+        side: THREE.BackSide,
+      })
     );
-    podium.position.y = 0.11;
+    wall.position.y = 4.2;
+    this.garageScene.add(wall);
+
+    const ledPillarOrange = new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(1.8, 0.62, 0.08),
+    });
+    const ledPillarIce = new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(0.65, 1.35, 1.85),
+    });
+    const pillarHousingMat = new THREE.MeshStandardMaterial({
+      color: 0x181f2c,
+      roughness: 0.35,
+      metalness: 0.8,
+    });
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 + 0.35;
+      const px = Math.cos(ang) * 13.6;
+      const pz = Math.sin(ang) * 13.6;
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 6.2, 0.26), pillarHousingMat);
+      housing.position.set(px, 3.1, pz);
+      housing.lookAt(0, 3.1, 0);
+      const strip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.09, 5.2, 0.06),
+        i % 2 === 0 ? ledPillarOrange : ledPillarIce
+      );
+      strip.position.set(Math.cos(ang) * 13.42, 3.1, Math.sin(ang) * 13.42);
+      strip.lookAt(0, 3.1, 0);
+      this.garageScene.add(housing, strip);
+    }
+
+    // Recessed Precision Brushed-Steel Motorsport Turntable Podium + Dual Halo Rings
+    const podium = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.25, 3.5, 0.2, 64),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x161b26,
+        roughness: 0.22,
+        metalness: 0.72,
+        clearcoat: 0.6,
+        clearcoatRoughness: 0.16,
+      })
+    );
+    podium.position.y = 0.1;
     podium.receiveShadow = true;
     this.garageTurntable.add(podium);
 
-    const glowRing = new THREE.Mesh(
-      new THREE.TorusGeometry(3.26, 0.045, 10, 64),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.0, 0.72, 0.05) })
+    const outerGlowRing = new THREE.Mesh(
+      new THREE.TorusGeometry(3.32, 0.038, 12, 72),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.0, 0.7, 0.06) })
     );
-    glowRing.rotation.x = Math.PI / 2;
-    glowRing.position.y = 0.22;
-    this.garageTurntable.add(glowRing);
+    outerGlowRing.rotation.x = Math.PI / 2;
+    outerGlowRing.position.y = 0.2;
+    this.garageTurntable.add(outerGlowRing);
 
-    // Overhead motorsport showroom softbox light panels (cast crisp specular highlights across obsidian clearcoat!)
+    const innerRimRing = new THREE.Mesh(
+      new THREE.TorusGeometry(2.85, 0.016, 10, 64),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.92, roughness: 0.18 })
+    );
+    innerRimRing.rotation.x = Math.PI / 2;
+    innerRimRing.position.y = 0.205;
+    this.garageTurntable.add(innerRimRing);
+
+    // Overhead Suspended Studio Softbox Light Truss & Diffuser Panels
     const softboxMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(1.45, 1.52, 1.65),
+      color: new THREE.Color().setRGB(1.48, 1.54, 1.68),
     });
     const softboxFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x161b26,
-      roughness: 0.4,
-      metalness: 0.8,
+      color: 0x141922,
+      roughness: 0.38,
+      metalness: 0.85,
     });
-    for (const xPos of [-2.4, 2.4]) {
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.06, 5.4), softboxMat);
-      panel.position.set(xPos, 4.35, 0);
+    for (const xPos of [-2.35, 2.35]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.05, 5.8), softboxMat);
+      panel.position.set(xPos, 4.4, 0);
       panel.rotation.z = xPos < 0 ? -0.22 : 0.22;
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.09, 5.55), softboxFrameMat);
-      frame.position.set(xPos, 4.41, 0);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.1, 5.95), softboxFrameMat);
+      frame.position.set(xPos, 4.46, 0);
       frame.rotation.z = xPos < 0 ? -0.22 : 0.22;
       this.garageScene.add(panel, frame);
     }
@@ -511,34 +579,34 @@ export class RacingEngine {
     this.sectorNotice = null;
     this.sectorNoticeTimer = 0;
 
-    // Outdoor Sky Dome + Procedural PBR Environment IBL for realistic clearcoat reflections
+    // Physical Preetham/Rayleigh/Mie Atmospheric Sky + True HDR PMREM IBL + Volumetric Cloud Dome!
     if (this.outdoorEnvMap) {
       this.outdoorEnvMap.dispose();
     }
-    const zenith =
-      this.trackId === 'menzelet' ? '#1d6fd1' : this.trackId === 'ahirdagi' ? '#24589c' : '#2d72c4';
-    const { envMap, skyDome } = createOutdoorEnvironment(this.renderer, zenith);
-    this.outdoorEnvMap = envMap;
-    this.raceScene.environment = envMap;
-    this.raceScene.add(skyDome);
+    const atmo = createOutdoorEnvironment(this.renderer, this.trackId);
+    this.outdoorEnvMap = atmo.envMap;
+    this.raceSunDir.copy(atmo.sunDirection);
+    this.raceCloudDome = atmo.cloudDome;
+    this.raceScene.environment = atmo.envMap;
+    this.raceScene.add(atmo.sky);
+    this.raceScene.add(atmo.cloudDome);
 
-    // Warm Mediterranean sunlight with crisp shadow map
-    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x4b5d3b, 0.88);
+    // Golden Hour Mediterranean Hemisphere Sky/Ground Fill + Sun-Aligned Shadow Light
+    const hemi = new THREE.HemisphereLight(0xb8d8ff, 0x4b4437, 0.92);
     this.raceScene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff4d6, 1.75);
-    sun.position.set(45, 72, 34);
+    const sun = new THREE.DirectionalLight(0xffe1b5, 2.25);
+    sun.position.copy(this.raceSunDir).multiplyScalar(95);
     sun.castShadow = true;
     const shadowRes = this.isTouchDevice ? 1024 : 2048;
     sun.shadow.mapSize.set(shadowRes, shadowRes);
     sun.shadow.camera.near = 5;
-    sun.shadow.camera.far = 210;
-    // Tight player-tracking shadow frustum for razor-sharp shadows on the car, wheels & nearby structures
-    sun.shadow.camera.left = -56;
-    sun.shadow.camera.right = 56;
-    sun.shadow.camera.top = 56;
-    sun.shadow.camera.bottom = -56;
-    sun.shadow.bias = -0.0004;
+    sun.shadow.camera.far = 230;
+    sun.shadow.camera.left = -58;
+    sun.shadow.camera.right = 58;
+    sun.shadow.camera.top = 58;
+    sun.shadow.camera.bottom = -58;
+    sun.shadow.bias = -0.00035;
     sun.shadow.normalBias = 0.03;
     this.raceScene.add(sun);
     this.raceScene.add(sun.target);
@@ -722,10 +790,17 @@ export class RacingEngine {
           this.updateCamera(this.racers[0], dt);
         }
       }
+      if (this.raceCloudDome) {
+        this.raceCloudDome.rotation.y += dt * 0.0028;
+      }
       if (this.raceSun && this.racers[0]) {
         const p = this.racers[0];
         this.raceSun.target.position.set(p.x, p.y, p.z);
-        this.raceSun.position.set(p.x + 42, p.y + 68, p.z + 32);
+        this.raceSun.position.set(
+          p.x + this.raceSunDir.x * 92,
+          p.y + this.raceSunDir.y * 92,
+          p.z + this.raceSunDir.z * 92
+        );
       }
       this.renderPass.scene = this.raceScene;
       this.composer.render();
@@ -917,21 +992,28 @@ export class RacingEngine {
 
   private spawnSmoke(x: number, y: number, z: number): void {
     if (this.smokes.length > 75) return;
-    const mesh = new THREE.Mesh(this.smokeGeo, this.smokeMat.clone());
-    mesh.position.set(x, y, z);
-    this.raceScene.add(mesh);
+    const mat = new THREE.SpriteMaterial({
+      map: this.smokeTex,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y + 0.12, z);
+    sprite.scale.set(0.65, 0.65, 1);
+    this.raceScene.add(sprite);
     this.smokes.push({
-      mesh,
-      vx: (Math.random() - 0.5) * 1.6,
-      vy: 1.1 + Math.random() * 1.2,
-      vz: (Math.random() - 0.5) * 1.6,
+      sprite,
+      vx: (Math.random() - 0.5) * 1.4,
+      vy: 0.9 + Math.random() * 1.1,
+      vz: (Math.random() - 0.5) * 1.4,
       life: 0,
-      maxLife: 0.52,
+      maxLife: 0.62,
     });
   }
 
   private spawnSkid(x: number, y: number, z: number, yaw: number): void {
-    if (this.skids.length > 140) {
+    if (this.skids.length > 150) {
       const oldest = this.skids.shift()!;
       this.raceScene.remove(oldest.mesh);
     }
@@ -940,7 +1022,7 @@ export class RacingEngine {
     mesh.rotation.z = -yaw;
     mesh.position.set(x, y, z);
     this.raceScene.add(mesh);
-    this.skids.push({ mesh, life: 5.0 });
+    this.skids.push({ mesh, life: 5.5 });
   }
 
   private updateEffects(dt: number): void {
@@ -948,16 +1030,17 @@ export class RacingEngine {
       const s = this.smokes[i];
       s.life += dt;
       if (s.life >= s.maxLife) {
-        this.raceScene.remove(s.mesh);
-        (s.mesh.material as THREE.Material).dispose();
+        this.raceScene.remove(s.sprite);
+        s.sprite.material.dispose();
         this.smokes.splice(i, 1);
       } else {
-        s.mesh.position.x += s.vx * dt;
-        s.mesh.position.y += s.vy * dt;
-        s.mesh.position.z += s.vz * dt;
+        s.sprite.position.x += s.vx * dt;
+        s.sprite.position.y += s.vy * dt;
+        s.sprite.position.z += s.vz * dt;
         const t = s.life / s.maxLife;
-        s.mesh.scale.setScalar(1 + t * 2.4);
-        (s.mesh.material as THREE.MeshBasicMaterial).opacity = 0.45 * (1 - t);
+        const sc = 0.65 + t * 2.5;
+        s.sprite.scale.set(sc, sc, 1);
+        s.sprite.material.opacity = 0.52 * (1 - t);
       }
     }
 

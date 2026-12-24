@@ -41,10 +41,6 @@ function getTireTreadTex(): THREE.CanvasTexture {
   return cachedTireTreadTex;
 }
 
-/**
- * Catmull-Rom scalar interpolation across an array of station parameters
- * so longitudinal body lines flow with C1 smoothness (zero polygonal creases!).
- */
 function sampleCatmullArray(vals: number[], tNorm: number): number {
   const n = vals.length;
   if (n <= 1) return vals[0] ?? 0;
@@ -97,39 +93,44 @@ function subdivideStations(control: LoftStation[], targetCount: number): LoftSta
 }
 
 /**
- * High-Polygon Organic Spline-Subdivided Car Body Shell:
- * - Resamples control stations via Catmull-Rom into `longitudinalRings` (default 58)
- * - Uses 37 smooth circumferential points per ring with rounded elliptical cross-section
- *   and sculpted aerodynamic fender flares over wheel wells (zero angular edges!).
- * - Smoothly domes the front nose & rear tail tips so there are no flat cap seams.
+ * Ground-Up Sculpted Multi-Contour Automotive Body Shell:
+ * - 72 Catmull-Rom longitudinal rings x 39 circumferential points (~5,500 smooth curved triangles!)
+ * - TRUE carved semicircular wheel-arch cutouts around Front & Rear wheels so tires sit INSIDE real arches!
+ * - Subtle concave door flank sculpting + muscular aerodynamic fender flares + smoothly domed nose & tail!
  */
-function buildSmoothSplineCarShell(
+function buildSculptedBodyShell(
   controlStations: LoftStation[],
   options?: {
     longitudinalRings?: number;
     ringPts?: number;
     frontAxleZ?: number;
     rearAxleZ?: number;
+    archRadius?: number;
     fenderFlare?: number;
+    carveWheelArches?: boolean;
+    doorScallop?: number;
   }
 ): THREE.BufferGeometry {
-  const longitudinalRings = options?.longitudinalRings ?? 58;
-  const ringPts = options?.ringPts ?? 37; // must be odd so center index is exact crown
+  const longitudinalRings = options?.longitudinalRings ?? 72;
+  const ringPts = options?.ringPts ?? 39;
   const frontAxleZ = options?.frontAxleZ ?? 1.24;
   const rearAxleZ = options?.rearAxleZ ?? -1.16;
-  const fenderFlare = options?.fenderFlare ?? 0.045;
+  const archR = options?.archRadius ?? 0.41;
+  const fenderFlare = options?.fenderFlare ?? 0.05;
+  const carveArches = options?.carveWheelArches ?? true;
+  const doorScallop = options?.doorScallop ?? 0.032;
 
   const baseStations = subdivideStations(controlStations, longitudinalRings);
 
-  // Add 3 softly domed front & rear rounded cap rings so nose & tail curve naturally
+  // Smooth rounded hemispherical nose & tail end domes
   const first = baseStations[0];
   const last = baseStations[baseStations.length - 1];
   const stations: LoftStation[] = [];
 
   for (const [dz, s] of [
-    [-0.075, 0.35],
-    [-0.045, 0.72],
-    [-0.018, 0.92],
+    [-0.072, 0.34],
+    [-0.042, 0.72],
+    [-0.016, 0.93],
   ]) {
     const midY = (first.yBot + first.yTop) * 0.52;
     stations.push({
@@ -144,9 +145,9 @@ function buildSmoothSplineCarShell(
   }
   stations.push(...baseStations);
   for (const [dz, s] of [
-    [0.022, 0.91],
-    [0.055, 0.7],
-    [0.088, 0.32],
+    [0.02, 0.92],
+    [0.05, 0.71],
+    [0.082, 0.32],
   ]) {
     const midY = (last.yBot + last.yTop) * 0.48;
     stations.push({
@@ -163,9 +164,8 @@ function buildSmoothSplineCarShell(
   const zMin = stations[0].z;
   const zMax = stations[stations.length - 1].z;
   const zSpan = Math.max(0.01, zMax - zMin);
-
-  const halfRing = (ringPts - 1) / 2; // e.g. 18
-  const quarterRing = halfRing / 2; // e.g. 9
+  const halfRing = (ringPts - 1) / 2;
+  const quarterRing = halfRing / 2;
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -175,31 +175,54 @@ function buildSmoothSplineCarShell(
     const st = stations[i];
     const u = (st.z - zMin) / zSpan;
 
-    // Smooth organic fender flare swelling gently over front & rear wheels
-    const dF = (st.z - frontAxleZ) / 0.44;
-    const dR = (st.z - rearAxleZ) / 0.46;
-    const flare = fenderFlare * (Math.exp(-dF * dF) + 0.9 * Math.exp(-dR * dR));
+    // Carved semicircular wheel-arch lift directly in the lower body silhouette!
+    let archLiftY = 0;
+    if (carveArches) {
+      const df = Math.abs(st.z - frontAxleZ);
+      const dr = Math.abs(st.z - rearAxleZ);
+      if (df < archR) {
+        archLiftY = Math.max(archLiftY, Math.sqrt(archR * archR - df * df) * 0.96);
+      }
+      if (dr < archR * 1.03) {
+        const rr = archR * 1.03;
+        archLiftY = Math.max(archLiftY, Math.sqrt(rr * rr - dr * dr) * 0.98);
+      }
+    }
+    const effectiveYBot = Math.min(st.yBelt - 0.08, Math.max(st.yBot, 0.34 + archLiftY - 0.01));
+    const yBotFinal = carveArches && archLiftY > 0.01 ? effectiveYBot : st.yBot;
+
+    // Muscular rounded fender flare swelling smoothly around each wheel arch
+    const dF = (st.z - frontAxleZ) / 0.48;
+    const dR = (st.z - rearAxleZ) / 0.5;
+    const flare = fenderFlare * (Math.exp(-dF * dF) + 0.95 * Math.exp(-dR * dR));
+
+    // Subtle concave aerodynamic door waist scallop between the front & rear wheels
+    const midDoor = (st.z - 0.04) / 0.65;
+    const scallop = doorScallop * Math.exp(-midDoor * midDoor);
 
     for (let j = 0; j < ringPts; j++) {
-      const v = j / (ringPts - 1); // 0 = left sill, 0.5 = crown, 1 = right sill
+      const v = j / (ringPts - 1);
       const isRight = j > halfRing;
-      const symJ = isRight ? ringPts - 1 - j : j; // 0 (sill) .. halfRing (crown)
+      const symJ = isRight ? ringPts - 1 - j : j;
       const signX = isRight ? 1 : -1;
 
       let absX = 0;
-      let y = st.yBot;
+      let y = yBotFinal;
 
       if (symJ <= quarterRing) {
-        // Rounded lower flank from rocker sill up to sculpted beltline shoulder
         const t = symJ / quarterRing;
         const smoothCurve = Math.sin(t * Math.PI * 0.5);
         const flareBell = Math.sin(t * Math.PI) * flare;
-        // Soft inward tuck at very bottom sill (automotive rocker curvature!)
-        const rockerTuck = (1 - Math.sin(t * Math.PI * 0.5)) * 0.035;
-        absX = st.wBot - rockerTuck + (st.wBelt - st.wBot + rockerTuck) * smoothCurve + flareBell;
-        y = st.yBot + (st.yBelt - st.yBot) * Math.pow(t, 0.9);
+        const doorIndent = Math.sin(t * Math.PI) * scallop;
+        const rockerTuck = (1 - smoothCurve) * 0.042;
+        absX =
+          st.wBot -
+          rockerTuck +
+          (st.wBelt - st.wBot + rockerTuck) * smoothCurve +
+          flareBell -
+          doorIndent;
+        y = yBotFinal + (st.yBelt - yBotFinal) * Math.pow(t, 0.92);
       } else {
-        // Smooth superellipse tumblehome from beltline shoulder up to rounded roof/hood crown
         const t = (symJ - quarterRing) / (halfRing - quarterRing);
         const invT = 1 - t;
         const ang = t * Math.PI * 0.5;
@@ -208,10 +231,8 @@ function buildSmoothSplineCarShell(
           absX = 0;
           y = st.yTop;
         } else {
-          // Quadratic Bezier X for silky rounded shoulder -> roof edge -> crown
           absX = invT * invT * (st.wBelt + flare * 0.35) + 2 * invT * t * st.wTop;
-          // Gentle superellipse height transition (eliminates flat boxy shoulders!)
-          y = st.yBelt + (st.yTop - st.yBelt) * Math.pow(s, 0.8);
+          y = st.yBelt + (st.yTop - st.yBelt) * Math.pow(s, 0.82);
         }
       }
 
@@ -229,6 +250,7 @@ function buildSmoothSplineCarShell(
       indices.push(a, c, b);
       indices.push(b, c, d);
     }
+    // Recessed flat chassis floor pan inside sills
     const lb0 = i * ringPts;
     const rb0 = i * ringPts + (ringPts - 1);
     const lb1 = (i + 1) * ringPts;
@@ -237,7 +259,6 @@ function buildSmoothSplineCarShell(
     indices.push(rb0, rb1, lb1);
   }
 
-  // Close rounded rear pole (outward normal -Z)
   const rearCenterIdx = positions.length / 3;
   const st0 = stations[0];
   positions.push(0, (st0.yBot + st0.yTop) * 0.52, st0.z - 0.015);
@@ -247,7 +268,6 @@ function buildSmoothSplineCarShell(
   }
   indices.push(rearCenterIdx, ringPts - 1, 0);
 
-  // Close rounded nose pole (outward normal +Z)
   const frontBase = (stations.length - 1) * ringPts;
   const frontCenterIdx = positions.length / 3;
   const stLast = stations[stations.length - 1];
@@ -267,47 +287,45 @@ function buildSmoothSplineCarShell(
 }
 
 /**
- * High-Polygon Lathe-Profiled Rounded Tire & Sculpted Tapered Alloy Rim (48 radial segments!)
+ * High-Polygon 48-Segment Lathe-Profiled Tire & Forged Motorsport Alloy Wheel
  */
 function buildHighPolyWheel(radius: number, width: number, style: WheelStyle): THREE.Group {
   const group = new THREE.Group();
   const treadTex = getTireTreadTex();
 
-  // Contoured radial tire via LatheGeometry (authentic rounded sidewalls + crowned tread!)
   const hw = width * 0.5;
-  const rRim = radius * 0.715;
+  const rRim = radius * 0.72;
   const tireProfile: THREE.Vector2[] = [
     new THREE.Vector2(rRim, -hw * 0.86),
     new THREE.Vector2(radius * 0.82, -hw * 0.99),
     new THREE.Vector2(radius * 0.92, -hw * 1.0),
-    new THREE.Vector2(radius * 0.982, -hw * 0.88),
-    new THREE.Vector2(radius, -hw * 0.65),
-    new THREE.Vector2(radius * 1.006, 0),
-    new THREE.Vector2(radius, hw * 0.65),
-    new THREE.Vector2(radius * 0.982, hw * 0.88),
+    new THREE.Vector2(radius * 0.984, -hw * 0.88),
+    new THREE.Vector2(radius, -hw * 0.64),
+    new THREE.Vector2(radius * 1.008, 0),
+    new THREE.Vector2(radius, hw * 0.64),
+    new THREE.Vector2(radius * 0.984, hw * 0.88),
     new THREE.Vector2(radius * 0.92, hw * 1.0),
     new THREE.Vector2(radius * 0.82, hw * 0.99),
     new THREE.Vector2(rRim, hw * 0.86),
   ];
-  const tireGeo = new THREE.LatheGeometry(tireProfile, 44);
+  const tireGeo = new THREE.LatheGeometry(tireProfile, 48);
   tireGeo.rotateZ(Math.PI / 2);
 
   const tireMat = new THREE.MeshStandardMaterial({
-    color: 0x1a1e25,
+    color: 0x191d24,
     map: treadTex,
     bumpMap: treadTex,
-    bumpScale: 0.014,
-    roughness: 0.8,
+    bumpScale: 0.015,
+    roughness: 0.78,
     metalness: 0.06,
   });
   const tireMesh = new THREE.Mesh(tireGeo, tireMat);
   tireMesh.castShadow = true;
   group.add(tireMesh);
 
-  // Inner dark metallic rim barrel
   const barrel = new THREE.Mesh(
-    new THREE.CylinderGeometry(rRim + 0.005, rRim + 0.005, width * 0.84, 40),
-    new THREE.MeshStandardMaterial({ color: 0x090b10, roughness: 0.5, metalness: 0.6 })
+    new THREE.CylinderGeometry(rRim + 0.004, rRim + 0.004, width * 0.84, 44),
+    new THREE.MeshStandardMaterial({ color: 0x080a0f, roughness: 0.45, metalness: 0.65 })
   );
   barrel.rotation.z = Math.PI / 2;
   group.add(barrel);
@@ -316,16 +334,15 @@ function buildHighPolyWheel(radius: number, width: number, style: WheelStyle): T
     color: style.rimColor,
     metalness: style.rimMetalness,
     roughness: style.rimRoughness,
-    envMapIntensity: 1.75,
+    envMapIntensity: 1.9,
   });
   const boltMat = new THREE.MeshStandardMaterial({
-    color: 0xe6edf5,
+    color: 0xedf2f7,
     metalness: 0.96,
-    roughness: 0.14,
+    roughness: 0.12,
   });
 
-  // Sculpted tapered & bevelled alloy spoke geometry (looks like forged motorsport alloy!)
-  const spokeLen = radius * 0.68;
+  const spokeLen = radius * 0.685;
   const spokeShape = new THREE.Shape();
   spokeShape.moveTo(-style.spokeBaseW * 0.5, 0.02);
   spokeShape.lineTo(style.spokeBaseW * 0.5, 0.02);
@@ -344,18 +361,16 @@ function buildHighPolyWheel(radius: number, width: number, style: WheelStyle): T
   spokeGeo.rotateY(Math.PI / 2);
 
   for (const side of [-1, 1]) {
-    // High-poly machined rim outer lip
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(rRim + 0.003, 0.02, 14, 44), rimMat);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(rRim + 0.003, 0.021, 14, 48), rimMat);
     lip.rotation.y = Math.PI / 2;
-    lip.position.x = side * (hw * 0.86);
+    lip.position.x = side * (hw * 0.87);
     group.add(lip);
 
-    // Sculpted forged spokes
     for (let i = 0; i < style.spokeCount; i++) {
       const ang = (Math.PI * 2 * i) / style.spokeCount;
       const spoke = new THREE.Mesh(spokeGeo, rimMat);
       spoke.position.set(
-        side * (hw * 0.82),
+        side * (hw * 0.83),
         Math.cos(ang) * (spokeLen * 0.5),
         Math.sin(ang) * (spokeLen * 0.5)
       );
@@ -364,14 +379,13 @@ function buildHighPolyWheel(radius: number, width: number, style: WheelStyle): T
     }
 
     if (style.isRearHubMotor) {
-      // KSÜ #20 SIGNATURE REAR ELECTRIC HUB-MOTOR STATOR PLATE (huge vivid orange-red drum behind 6 silver spokes!)
       const statorPlate = new THREE.Mesh(
-        new THREE.CylinderGeometry(style.hubCapRadius, style.hubCapRadius, 0.06, 40),
+        new THREE.CylinderGeometry(style.hubCapRadius, style.hubCapRadius, 0.06, 44),
         new THREE.MeshStandardMaterial({
           color: style.hubCapColor,
-          metalness: 0.38,
-          roughness: 0.26,
-          envMapIntensity: 1.5,
+          metalness: 0.4,
+          roughness: 0.25,
+          envMapIntensity: 1.6,
         })
       );
       statorPlate.rotation.z = Math.PI / 2;
@@ -380,10 +394,10 @@ function buildHighPolyWheel(radius: number, width: number, style: WheelStyle): T
 
       const statorRing = new THREE.Mesh(
         new THREE.TorusGeometry(style.hubCapRadius * 0.84, 0.012, 10, 36),
-        new THREE.MeshStandardMaterial({ color: 0xcc2c00, metalness: 0.5, roughness: 0.3 })
+        new THREE.MeshStandardMaterial({ color: 0xcc2c00, metalness: 0.55, roughness: 0.28 })
       );
       statorRing.rotation.y = Math.PI / 2;
-      statorRing.position.x = side * (hw * 0.72);
+      statorRing.position.x = side * (hw * 0.73);
       group.add(statorRing);
 
       const flange = new THREE.Mesh(
@@ -394,10 +408,7 @@ function buildHighPolyWheel(radius: number, width: number, style: WheelStyle): T
       flange.position.x = side * (hw * 0.82);
       group.add(flange);
 
-      const centerCap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.044, 18, 12),
-        boltMat
-      );
+      const centerCap = new THREE.Mesh(new THREE.SphereGeometry(0.044, 18, 12), boltMat);
       centerCap.scale.set(0.45, 1, 1);
       centerCap.position.x = side * (hw * 0.88);
       group.add(centerCap);
@@ -416,7 +427,7 @@ function buildHighPolyWheel(radius: number, width: number, style: WheelStyle): T
     } else {
       const hub = new THREE.Mesh(
         new THREE.CylinderGeometry(style.hubCapRadius, style.hubCapRadius, 0.044, 28),
-        new THREE.MeshStandardMaterial({ color: style.hubCapColor, metalness: 0.55, roughness: 0.28 })
+        new THREE.MeshStandardMaterial({ color: style.hubCapColor, metalness: 0.55, roughness: 0.26 })
       );
       hub.rotation.z = Math.PI / 2;
       hub.position.x = side * (hw * 0.78);
@@ -444,18 +455,17 @@ function buildHighPolyWheel(radius: number, width: number, style: WheelStyle): T
     }
   }
 
-  // Visible drilled steel brake disc + smooth rounded performance caliper
   if (style.hasBrakeDisc) {
     const disc = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.53, radius * 0.53, 0.024, 36),
-      new THREE.MeshStandardMaterial({ color: 0xc0cad6, metalness: 0.94, roughness: 0.22 })
+      new THREE.CylinderGeometry(radius * 0.54, radius * 0.54, 0.024, 40),
+      new THREE.MeshStandardMaterial({ color: 0xc5cfd9, metalness: 0.95, roughness: 0.2 })
     );
     disc.rotation.z = Math.PI / 2;
     group.add(disc);
 
     for (const side of [-1, 1]) {
       const groove = new THREE.Mesh(
-        new THREE.TorusGeometry(radius * 0.4, 0.008, 8, 32),
+        new THREE.TorusGeometry(radius * 0.41, 0.008, 8, 36),
         new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.45 })
       );
       groove.rotation.y = Math.PI / 2;
@@ -468,8 +478,8 @@ function buildHighPolyWheel(radius: number, width: number, style: WheelStyle): T
         new THREE.CapsuleGeometry(0.044, 0.075, 8, 16),
         new THREE.MeshStandardMaterial({
           color: style.caliperColor,
-          roughness: 0.28,
-          metalness: 0.48,
+          roughness: 0.26,
+          metalness: 0.5,
         })
       );
       caliper.position.set(0, 0.045, -radius * 0.37);
@@ -480,7 +490,6 @@ function buildHighPolyWheel(radius: number, width: number, style: WheelStyle): T
   return group;
 }
 
-/** Smooth almond/teardrop rounded headlight pod ExtrudeGeometry (zero sharp cube corners!) */
 function buildAlmondPodGeometry(width: number, height: number, depth: number): THREE.ExtrudeGeometry {
   const hw = width * 0.5;
   const hh = height * 0.5;
@@ -493,7 +502,7 @@ function buildAlmondPodGeometry(width: number, height: number, depth: number): T
 
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth,
-    curveSegments: 24,
+    curveSegments: 28,
     bevelEnabled: true,
     bevelThickness: 0.014,
     bevelSize: 0.014,
@@ -503,7 +512,6 @@ function buildAlmondPodGeometry(width: number, height: number, depth: number): T
   return geo;
 }
 
-/** Smooth aerodynamic airfoil wing ExtrudeGeometry (for Alya, Maraş, Toros) */
 function buildAirfoilWingGeometry(span: number, chord: number): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0);
@@ -512,7 +520,7 @@ function buildAirfoilWingGeometry(span: number, chord: number): THREE.ExtrudeGeo
 
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: span,
-    curveSegments: 18,
+    curveSegments: 20,
     bevelEnabled: true,
     bevelThickness: 0.012,
     bevelSize: 0.01,
@@ -523,87 +531,104 @@ function buildAirfoilWingGeometry(span: number, chord: number): THREE.ExtrudeGeo
   return geo;
 }
 
-function addContactShadow(root: THREE.Group, width = 2.35, length = 4.65): void {
+function addContactShadow(root: THREE.Group, width = 2.38, length = 4.65): void {
   const shadow = new THREE.Mesh(
     new THREE.PlaneGeometry(width, length),
     new THREE.MeshBasicMaterial({
       map: makeContactShadowTexture(),
       transparent: true,
       depthWrite: false,
-      opacity: 0.88,
+      opacity: 0.92,
     })
   );
   shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.028;
+  shadow.position.y = 0.025;
   root.add(shadow);
 }
 
 /**
- * ULTRA-SMOOTH High-Polygon Photo-Faithful KSÜ Elektromobil #20
- * - 64x37 Catmull-Rom subdivided teardrop body shell with sculpted fender flares & smooth nose/tail domes
- * - Zero boxy exterior primitives: almond-bevelled headlight pods, tubular curved chrome intake lip,
- *   teardrop sculpted mirrors, capsule door handles, tubular wiper & 44-segment Lathe contoured tires!
+ * Ground-Up Gran Turismo-Grade KSÜ Elektromobil #20:
+ * - Sculpted lower body tub with TRUE carved circular wheel arches + concave door flanks + metallic clearcoat micro-flake normal map
+ * - Separate flush wraparound tinted Fresnel glass canopy + brushed-silver A-pillar moldings + full cockpit interior
+ * - Clear polycarbonate outer headlight glass covers over 3 HDR glowing LED halo rings + curved L-DRL light pipes
+ * - 48-segment Lathe contoured tires + forged 5-spoke black front / 6-spoke silver + orange hub-motor rear wheels
  */
 function buildKsu20HeroCar(): CarVisualRig {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
-  addContactShadow(root, 2.25, 4.55);
+  addContactShadow(root, 2.28, 4.58);
 
-  const { map: bodyMap, roughnessMap: bodyRoughMap } = makeKsu20UltraTextures();
+  const { map: bodyMap, roughnessMap: bodyRoughMap, normalMap: flakeNormal } = makeKsu20UltraTextures();
   const carbonTex = makeCarbonTexture(4, 4);
 
   const shellMat = new THREE.MeshPhysicalMaterial({
     map: bodyMap,
     roughnessMap: bodyRoughMap,
+    normalMap: flakeNormal,
+    normalScale: new THREE.Vector2(0.16, 0.16),
     roughness: 1.0,
-    metalness: 0.25,
+    metalness: 0.28,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 2.0,
+    clearcoatRoughness: 0.03,
+    envMapIntensity: 2.25,
   });
   const carbonMat = new THREE.MeshStandardMaterial({
     map: carbonTex,
-    roughness: 0.38,
-    metalness: 0.38,
-    envMapIntensity: 1.25,
+    roughness: 0.36,
+    metalness: 0.42,
+    envMapIntensity: 1.35,
   });
   const deepBlackMat = new THREE.MeshStandardMaterial({
     color: 0x05070a,
-    roughness: 0.85,
+    roughness: 0.88,
     metalness: 0.1,
   });
   const chromeMat = new THREE.MeshStandardMaterial({
-    color: 0xf6f9fd,
-    metalness: 0.97,
-    roughness: 0.05,
-    envMapIntensity: 2.3,
+    color: 0xf8fbff,
+    metalness: 0.98,
+    roughness: 0.04,
+    envMapIntensity: 2.4,
   });
   const brushedSilverMat = new THREE.MeshStandardMaterial({
-    color: 0xdbe4ee,
+    color: 0xe2eaf2,
     metalness: 0.92,
-    roughness: 0.16,
-    envMapIntensity: 1.9,
+    roughness: 0.15,
+    envMapIntensity: 2.0,
   });
   const orangeTrimMat = new THREE.MeshStandardMaterial({
     color: 0xff5a00,
     emissive: 0x8a2c00,
     emissiveIntensity: 0.48,
-    roughness: 0.22,
-    metalness: 0.18,
+    roughness: 0.2,
+    metalness: 0.2,
   });
   const tintedGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x08101c,
-    roughness: 0.035,
-    metalness: 0.18,
+    color: 0x07101c,
+    roughness: 0.025,
+    metalness: 0.15,
+    ior: 1.52,
+    reflectivity: 0.96,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.025,
+    clearcoatRoughness: 0.02,
     transparent: true,
-    opacity: 0.62,
-    envMapIntensity: 2.4,
+    opacity: 0.64,
+    envMapIntensity: 2.6,
+  });
+  const headlightGlassCover = new THREE.MeshPhysicalMaterial({
+    color: 0xdbeafe,
+    roughness: 0.02,
+    metalness: 0.05,
+    ior: 1.5,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
+    transparent: true,
+    opacity: 0.24,
+    envMapIntensity: 2.6,
+    depthWrite: false,
   });
 
-  // 1. High-Polygon Catmull-Rom Subdivided Teardrop Coupe Shell (~4,600 smooth triangles!)
+  // 1. Sculpted Main Teardrop Body Shell WITH Carved Circular Wheel Arches (~5,500 smooth triangles!)
   const controlStations: LoftStation[] = [
     { z: -2.02, yBot: 0.42, yBelt: 0.66, yTop: 0.74, wBot: 0.54, wBelt: 0.63, wTop: 0.45 },
     { z: -1.82, yBot: 0.28, yBelt: 0.78, yTop: 0.91, wBot: 0.67, wBelt: 0.76, wTop: 0.54 },
@@ -619,12 +644,15 @@ function buildKsu20HeroCar(): CarVisualRig {
   ];
 
   const shellMesh = new THREE.Mesh(
-    buildSmoothSplineCarShell(controlStations, {
-      longitudinalRings: 58,
-      ringPts: 37,
+    buildSculptedBodyShell(controlStations, {
+      longitudinalRings: 72,
+      ringPts: 39,
       frontAxleZ: 1.24,
       rearAxleZ: -1.16,
-      fenderFlare: 0.042,
+      archRadius: 0.415,
+      fenderFlare: 0.052,
+      carveWheelArches: true,
+      doorScallop: 0.032,
     }),
     shellMat
   );
@@ -632,7 +660,35 @@ function buildKsu20HeroCar(): CarVisualRig {
   shellMesh.receiveShadow = true;
   bodyGroup.add(shellMesh);
 
-  // 2. Seamless High-Poly Wraparound Glass Canopy + Smooth Curved Silver A-Pillar Trim Strips
+  // Dark inner chassis underbody floor & recessed inner wheel-well housings (visible inside the carved arches!)
+  const underbody = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.12, 3.65), deepBlackMat);
+  underbody.position.set(0, 0.25, 0.02);
+  bodyGroup.add(underbody);
+
+  const wellLinerGeo = new THREE.CylinderGeometry(0.415, 0.415, 0.34, 32, 1, true, 0, Math.PI);
+  const archLipGeo = new THREE.TorusGeometry(0.42, 0.028, 12, 36, Math.PI);
+  for (const s of [-1, 1]) {
+    for (const zPos of [1.24, -1.16]) {
+      const liner = new THREE.Mesh(
+        wellLinerGeo,
+        new THREE.MeshStandardMaterial({ color: 0x090b10, roughness: 0.9, side: THREE.DoubleSide })
+      );
+      liner.rotation.z = Math.PI / 2;
+      liner.rotation.x = -Math.PI / 2;
+      liner.position.set(s * 0.72, 0.35, zPos);
+
+      const archBacking = new THREE.Mesh(new THREE.CircleGeometry(0.41, 28), deepBlackMat);
+      archBacking.rotation.y = s > 0 ? Math.PI / 2 : -Math.PI / 2;
+      archBacking.position.set(s * 0.56, 0.36, zPos);
+
+      const lip = new THREE.Mesh(archLipGeo, carbonMat);
+      lip.rotation.y = Math.PI / 2;
+      lip.position.set(s * 0.84, 0.35, zPos);
+      bodyGroup.add(liner, archBacking, lip);
+    }
+  }
+
+  // 2. Separate Flush Panoramic Fresnel Glass Canopy + Curved Brushed-Silver A-Pillar Trim
   const canopyControl: LoftStation[] = [
     { z: -1.48, yBot: 0.86, yBelt: 0.93, yTop: 1.08, wBot: 0.64, wBelt: 0.62, wTop: 0.45 },
     { z: -0.92, yBot: 0.92, yBelt: 1.05, yTop: 1.3, wBot: 0.74, wBelt: 0.71, wTop: 0.49 },
@@ -641,10 +697,12 @@ function buildKsu20HeroCar(): CarVisualRig {
     { z: 0.82, yBot: 0.87, yBelt: 0.95, yTop: 1.04, wBot: 0.71, wBelt: 0.67, wTop: 0.52 },
   ];
   const canopyMesh = new THREE.Mesh(
-    buildSmoothSplineCarShell(canopyControl, {
-      longitudinalRings: 32,
-      ringPts: 25,
+    buildSculptedBodyShell(canopyControl, {
+      longitudinalRings: 36,
+      ringPts: 29,
       fenderFlare: 0,
+      carveWheelArches: false,
+      doorScallop: 0,
     }),
     tintedGlass
   );
@@ -660,11 +718,11 @@ function buildKsu20HeroCar(): CarVisualRig {
       new THREE.Vector3(s * 0.57, 1.27, -0.88),
     ]);
     bodyGroup.add(
-      new THREE.Mesh(new THREE.TubeGeometry(aPillarCurve, 32, 0.016, 10, false), brushedSilverMat)
+      new THREE.Mesh(new THREE.TubeGeometry(aPillarCurve, 36, 0.016, 10, false), brushedSilverMat)
     );
   }
 
-  // 3. Detailed Interior Cockpit (Sponsor Sun-Strip, Red Mirror/Sensor, Tubular Roll-Cage, Bucket Seat, Wheel & EV Dash)
+  // 3. Detailed Interior Cockpit
   const sunStrip = new THREE.Mesh(
     new THREE.PlaneGeometry(0.92, 0.22),
     new THREE.MeshBasicMaterial({
@@ -685,7 +743,7 @@ function buildKsu20HeroCar(): CarVisualRig {
   interiorMirror.position.set(0.08, 1.21, 0.32);
   bodyGroup.add(interiorMirror);
 
-  const cageMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.78 });
+  const cageMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.36, metalness: 0.8 });
   const mainHoop = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.023, 12, 28, Math.PI), cageMat);
   mainHoop.position.set(0, 0.86, -0.45);
   bodyGroup.add(mainHoop);
@@ -719,28 +777,11 @@ function buildKsu20HeroCar(): CarVisualRig {
   dashScreen.rotation.y = Math.PI;
   bodyGroup.add(seatBack, headrest, steerWheel, dashScreen);
 
-  // 4. Deep Rounded Wheel-Well Cavities + Smooth Torus Arch Lips
-  const wellGeo = new THREE.CylinderGeometry(0.415, 0.415, 0.28, 32);
-  const archLipGeo = new THREE.TorusGeometry(0.42, 0.036, 12, 32, Math.PI);
-  for (const s of [-1, 1]) {
-    for (const zPos of [1.24, -1.16]) {
-      const cavity = new THREE.Mesh(wellGeo, deepBlackMat);
-      cavity.rotation.z = Math.PI / 2;
-      cavity.position.set(s * 0.72, 0.36, zPos);
-      const lip = new THREE.Mesh(archLipGeo, carbonMat);
-      lip.rotation.y = Math.PI / 2;
-      lip.position.set(s * 0.83, 0.35, zPos);
-      bodyGroup.add(cavity, lip);
-    }
-  }
-
-  // 5. Rounded Recessed Front Lower Air Intake + Continuous Curved Chrome U/V Lip (Photo 1!)
-  const intakeGeo = buildAlmondPodGeometry(0.98, 0.19, 0.12);
-  const grilleRecess = new THREE.Mesh(intakeGeo, carbonMat);
+  // 4. Rounded Front Lower Intake + Continuous Curved Polished Chrome U/V Lip
+  const grilleRecess = new THREE.Mesh(buildAlmondPodGeometry(0.98, 0.19, 0.12), carbonMat);
   grilleRecess.position.set(0, 0.38, 1.99);
   bodyGroup.add(grilleRecess);
 
-  // Single smooth continuous polished chrome U/V strip hugging the rounded chin contour!
   const chromeCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.56, 0.47, 1.96),
     new THREE.Vector3(-0.48, 0.33, 2.04),
@@ -751,10 +792,9 @@ function buildKsu20HeroCar(): CarVisualRig {
     new THREE.Vector3(0.56, 0.47, 1.96),
   ]);
   bodyGroup.add(
-    new THREE.Mesh(new THREE.TubeGeometry(chromeCurve, 32, 0.017, 10, false), chromeMat)
+    new THREE.Mesh(new THREE.TubeGeometry(chromeCurve, 36, 0.017, 10, false), chromeMat)
   );
 
-  // Smooth curved carbon front aero chin lip
   const chinCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.66, 0.25, 1.84),
     new THREE.Vector3(-0.36, 0.245, 2.01),
@@ -763,24 +803,25 @@ function buildKsu20HeroCar(): CarVisualRig {
     new THREE.Vector3(0.66, 0.25, 1.84),
   ]);
   bodyGroup.add(
-    new THREE.Mesh(new THREE.TubeGeometry(chinCurve, 24, 0.022, 8, false), carbonMat)
+    new THREE.Mesh(new THREE.TubeGeometry(chinCurve, 28, 0.022, 8, false), carbonMat)
   );
 
-  // 6. Smooth Rounded Almond Headlight Pods + Curved Orange Trim + 3 HDR Halo Rings + Curved L-DRL!
+  // 5. Glass-Covered Almond Headlights: Orange Outline + 3 HDR Halo Rings + Projectors + L-DRL + Outer Polycarbonate Lens!
   const hdrHaloWhite = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.3, 2.45, 2.85),
+    color: new THREE.Color().setRGB(2.4, 2.55, 2.95),
   });
   const hdrDrlWarm = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.15, 1.95, 1.4),
+    color: new THREE.Color().setRGB(2.2, 1.98, 1.42),
   });
   const projectorLensMat = new THREE.MeshPhysicalMaterial({
-    color: 0x111827,
-    roughness: 0.04,
-    metalness: 0.92,
+    color: 0x0f172a,
+    roughness: 0.03,
+    metalness: 0.94,
     clearcoat: 1.0,
   });
 
-  const podGeo = buildAlmondPodGeometry(0.5, 0.19, 0.06);
+  const podGeo = buildAlmondPodGeometry(0.5, 0.19, 0.055);
+  const coverGeo = buildAlmondPodGeometry(0.51, 0.195, 0.015);
 
   for (const s of [-1, 1]) {
     const hlGroup = new THREE.Group();
@@ -793,7 +834,6 @@ function buildKsu20HeroCar(): CarVisualRig {
     if (s < 0) pod.scale.x = -1;
     hlGroup.add(pod);
 
-    // Smooth closed bright-orange tubular pinstripe hugging the almond headlight pod
     const pinPts = [
       new THREE.Vector3(-s * 0.25, -0.02, 0.04),
       new THREE.Vector3(-s * 0.12, 0.098, 0.04),
@@ -804,48 +844,50 @@ function buildKsu20HeroCar(): CarVisualRig {
       new THREE.Vector3(-s * 0.21, -0.082, 0.04),
     ];
     const pinCurve = new THREE.CatmullRomCurve3(pinPts, true);
-    hlGroup.add(new THREE.Mesh(new THREE.TubeGeometry(pinCurve, 32, 0.011, 8, true), orangeTrimMat));
+    hlGroup.add(new THREE.Mesh(new THREE.TubeGeometry(pinCurve, 36, 0.011, 8, true), orangeTrimMat));
 
-    // 3 diagonally stepped high-poly HDR glowing white LED halo rings + curved projector spheres
     for (const idx of [-1, 0, 1]) {
       const xOff = idx * 0.138;
       const yOff = 0.015 + idx * s * 0.014;
-      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.054, 0.011, 12, 24), hdrHaloWhite);
-      halo.position.set(xOff, yOff, 0.046);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.054, 0.011, 12, 28), hdrHaloWhite);
+      halo.position.set(xOff, yOff, 0.044);
       const proj = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 12), projectorLensMat);
-      proj.position.set(xOff, yOff, 0.032);
+      proj.position.set(xOff, yOff, 0.03);
       hlGroup.add(halo, proj);
     }
 
-    // Smooth curved L-shaped warm-white DRL light pipe along bottom + outer edge
     const drlCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-s * 0.2, -0.06, 0.048),
-      new THREE.Vector3(0.0, -0.072, 0.048),
-      new THREE.Vector3(s * 0.19, -0.056, 0.048),
-      new THREE.Vector3(s * 0.225, 0.01, 0.048),
-      new THREE.Vector3(s * 0.205, 0.062, 0.048),
+      new THREE.Vector3(-s * 0.2, -0.06, 0.046),
+      new THREE.Vector3(0.0, -0.072, 0.046),
+      new THREE.Vector3(s * 0.19, -0.056, 0.046),
+      new THREE.Vector3(s * 0.225, 0.01, 0.046),
+      new THREE.Vector3(s * 0.205, 0.062, 0.046),
     ]);
-    hlGroup.add(new THREE.Mesh(new THREE.TubeGeometry(drlCurve, 24, 0.009, 8, false), hdrDrlWarm));
+    hlGroup.add(new THREE.Mesh(new THREE.TubeGeometry(drlCurve, 28, 0.009, 8, false), hdrDrlWarm));
+
+    // Glossy transparent polycarbonate outer headlight glass lens cover!
+    const lensCover = new THREE.Mesh(coverGeo, headlightGlassCover);
+    if (s < 0) lensCover.scale.x = -1;
+    lensCover.position.z = 0.054;
+    hlGroup.add(lensCover);
 
     bodyGroup.add(hlGroup);
   }
 
-  // 7. Curved Single Wiper, Flush Capsule Door Handles, Teardrop Sculpted Mirrors, Antenna & Kill-Switch
+  // 6. Curved Single Wiper, Flush Capsule Door Handles, Teardrop Mirrors, Antenna & Kill-Switch
   const wiperCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.24, 0.94, 0.94),
     new THREE.Vector3(0.02, 0.96, 0.955),
     new THREE.Vector3(0.32, 0.985, 0.92),
   ]);
-  bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wiperCurve, 18, 0.011, 8, false), carbonMat));
+  bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wiperCurve, 20, 0.011, 8, false), carbonMat));
 
   for (const s of [-1, 1]) {
-    // Smooth flush rounded capsule door handle
     const handle = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.13, 6, 12), carbonMat);
     handle.rotation.x = Math.PI / 2;
-    handle.position.set(s * 0.848, 0.82, -0.18);
+    handle.position.set(s * 0.83, 0.82, -0.18);
     bodyGroup.add(handle);
 
-    // Aerodynamic teardrop sculpted side mirror (no sharp cube edges!)
     const stalkCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(s * 0.77, 0.94, 0.65),
       new THREE.Vector3(s * 0.88, 0.975, 0.63),
@@ -853,17 +895,16 @@ function buildKsu20HeroCar(): CarVisualRig {
     ]);
     bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(stalkCurve, 12, 0.015, 8, false), carbonMat));
 
-    const mirrorPod = new THREE.Mesh(new THREE.SphereGeometry(0.075, 18, 14), carbonMat);
+    const mirrorPod = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 14), carbonMat);
     mirrorPod.scale.set(1.25, 0.68, 0.95);
     mirrorPod.position.set(s * 0.96, 0.995, 0.61);
-    const mirrorGlass = new THREE.Mesh(new THREE.CircleGeometry(0.056, 18), chromeMat);
+    const mirrorGlass = new THREE.Mesh(new THREE.CircleGeometry(0.056, 20), chromeMat);
     mirrorGlass.scale.set(1.2, 0.72, 1);
     mirrorGlass.position.set(s * 0.96, 0.995, 0.542);
     mirrorGlass.rotation.y = Math.PI;
     bodyGroup.add(mirrorPod, mirrorGlass);
   }
 
-  // Roof whip antenna + domed base
   const antBase = new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 10), carbonMat);
   antBase.scale.set(1, 0.55, 1.3);
   antBase.position.set(0, 1.4, -0.24);
@@ -872,7 +913,6 @@ function buildKsu20HeroCar(): CarVisualRig {
   antenna.rotation.x = -0.14;
   bodyGroup.add(antBase, antenna);
 
-  // Rounded red mushroom emergency kill-switch button atop rear fender (Photo 2!)
   const killStem = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.036, 0.032, 16), carbonMat);
   killStem.position.set(-0.67, 0.925, -1.16);
   const killCap = new THREE.Mesh(
@@ -883,7 +923,7 @@ function buildKsu20HeroCar(): CarVisualRig {
   killCap.position.set(-0.67, 0.955, -1.16);
   bodyGroup.add(killStem, killCap);
 
-  // 8. Smooth Curved Rear LED Tail Strip + Sculpted Diffuser Strakes + Curved ERS Bar
+  // 7. Rear Diffuser Strakes + Curved HDR LED Tail Strip + ERS Bar
   for (const fx of [-0.4, -0.15, 0.15, 0.4]) {
     const fin = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.14, 6, 10), carbonMat);
     fin.rotation.x = 0.25;
@@ -905,7 +945,7 @@ function buildKsu20HeroCar(): CarVisualRig {
     new THREE.Vector3(0.3, 0.725, -2.06),
     new THREE.Vector3(0.56, 0.71, -1.96),
   ]);
-  bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 28, 0.024, 10, false), tailMat));
+  bodyGroup.add(new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 32, 0.024, 10, false), tailMat));
 
   const ersCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.36, 0.45, -2.04),
@@ -913,21 +953,21 @@ function buildKsu20HeroCar(): CarVisualRig {
     new THREE.Vector3(0.36, 0.45, -2.04),
   ]);
   const ersBar = new THREE.Mesh(
-    new THREE.TubeGeometry(ersCurve, 20, 0.022, 8, false),
+    new THREE.TubeGeometry(ersCurve, 24, 0.022, 8, false),
     new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.1, 2.2, 1.9) })
   );
   ersBar.visible = false;
   ersGlow.push(ersBar);
   bodyGroup.add(ersBar);
 
-  // 9. High-Poly 44-Segment Photo-Faithful Mismatched Front & Rear Wheels
+  // 8. High-Poly 48-Segment Mismatched Front & Rear Wheels
   const frontWheelStyle: WheelStyle = {
     spokeCount: 5,
     spokeBaseW: 0.036,
     spokeTipW: 0.024,
     rimColor: 0x161920,
     rimMetalness: 0.44,
-    rimRoughness: 0.54,
+    rimRoughness: 0.52,
     hubCapColor: 0x262a33,
     hubCapRadius: 0.075,
     hasBrakeDisc: true,
@@ -937,9 +977,9 @@ function buildKsu20HeroCar(): CarVisualRig {
     spokeCount: 6,
     spokeBaseW: 0.068,
     spokeTipW: 0.048,
-    rimColor: 0xeaf0f6,
-    rimMetalness: 0.94,
-    rimRoughness: 0.13,
+    rimColor: 0xeef3f8,
+    rimMetalness: 0.95,
+    rimRoughness: 0.12,
     hubCapColor: 0xff3b00,
     hubCapRadius: 0.215,
     isRearHubMotor: true,
@@ -984,10 +1024,6 @@ function buildKsu20HeroCar(): CarVisualRig {
   };
 }
 
-/**
- * High-Polygon Smooth Rounded Models for Alya Aero Prototype, Maraş Drift GT & Toros Hyper-EV
- * - 56x37 Catmull-Rom subdivided curved shells + smooth airfoil carbon wings + curved tubular LED bars!
- */
 function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisualRig {
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
@@ -996,9 +1032,13 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
 
   const carbonMat = new THREE.MeshStandardMaterial({
     map: makeCarbonTexture(5, 5),
-    roughness: 0.34,
-    metalness: 0.42,
-    envMapIntensity: 1.4,
+    roughness: 0.32,
+    metalness: 0.45,
+    envMapIntensity: 1.5,
+  });
+  const deepBlackMat = new THREE.MeshStandardMaterial({
+    color: 0x05070a,
+    roughness: 0.88,
   });
 
   const cfg =
@@ -1011,11 +1051,11 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color: cfg.color,
     map: cfg.useCarbon ? makeCarbonTexture(6, 6) : undefined,
-    roughness: 0.13,
-    metalness: 0.45,
+    roughness: 0.11,
+    metalness: 0.48,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    envMapIntensity: 1.95,
+    clearcoatRoughness: 0.035,
+    envMapIntensity: 2.15,
   });
   const accentMat = new THREE.MeshStandardMaterial({
     color: cfg.accent,
@@ -1024,12 +1064,14 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
     roughness: 0.22,
   });
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x08101c,
-    roughness: 0.035,
+    color: 0x07101c,
+    roughness: 0.025,
+    ior: 1.52,
+    reflectivity: 0.95,
     clearcoat: 1.0,
     transparent: true,
-    opacity: 0.72,
-    envMapIntensity: 2.3,
+    opacity: 0.7,
+    envMapIntensity: 2.5,
   });
 
   const controlStations: LoftStation[] = [
@@ -1043,12 +1085,15 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
   ];
 
   const shell = new THREE.Mesh(
-    buildSmoothSplineCarShell(controlStations, {
-      longitudinalRings: 52,
-      ringPts: 35,
+    buildSculptedBodyShell(controlStations, {
+      longitudinalRings: 64,
+      ringPts: 37,
       frontAxleZ: 1.32,
       rearAxleZ: -1.28,
-      fenderFlare: 0.05,
+      archRadius: 0.425,
+      fenderFlare: 0.058,
+      carveWheelArches: true,
+      doorScallop: 0.038,
     }),
     bodyMat
   );
@@ -1056,21 +1101,24 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
   shell.receiveShadow = true;
   bodyGroup.add(shell);
 
+  const underbody = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.12, 3.8), deepBlackMat);
+  underbody.position.set(0, 0.24, 0.02);
+  bodyGroup.add(underbody);
+
   const canopy = new THREE.Mesh(
-    buildSmoothSplineCarShell(
+    buildSculptedBodyShell(
       [
         { z: -1.18, yBot: 0.86, yBelt: 0.96, yTop: 1.12, wBot: 0.68, wBelt: 0.64, wTop: 0.44 },
         { z: -0.35, yBot: 0.9, yBelt: 1.08, yTop: cfg.low + 0.015, wBot: 0.72, wBelt: 0.68, wTop: 0.46 },
         { z: 0.66, yBot: 0.84, yBelt: 0.92, yTop: 0.98, wBot: 0.68, wBelt: 0.64, wTop: 0.48 },
       ],
-      { longitudinalRings: 28, ringPts: 25, fenderFlare: 0 }
+      { longitudinalRings: 32, ringPts: 25, fenderFlare: 0, carveWheelArches: false, doorScallop: 0 }
     ),
     glassMat
   );
   canopy.position.y = 0.014;
   bodyGroup.add(canopy);
 
-  // Curved carbon front aero splitter + sculpted airfoil rear GT wing + curved swan-neck pylons
   const splitterCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-cfg.wide * 0.9, 0.22, 1.82),
     new THREE.Vector3(-cfg.wide * 0.5, 0.22, 2.06),
@@ -1079,7 +1127,7 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
     new THREE.Vector3(cfg.wide * 0.9, 0.22, 1.82),
   ]);
   bodyGroup.add(
-    new THREE.Mesh(new THREE.TubeGeometry(splitterCurve, 26, 0.026, 10, false), carbonMat)
+    new THREE.Mesh(new THREE.TubeGeometry(splitterCurve, 28, 0.026, 10, false), carbonMat)
   );
 
   const wingMesh = new THREE.Mesh(buildAirfoilWingGeometry(cfg.wide * 1.98, 0.36), carbonMat);
@@ -1100,14 +1148,12 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
     endplate.position.set(s * cfg.wide * 0.99, 1.16, -1.96);
     bodyGroup.add(endplate);
 
-    // Teardrop mirrors
     const mPod = new THREE.Mesh(new THREE.SphereGeometry(0.072, 16, 12), carbonMat);
     mPod.scale.set(1.25, 0.65, 0.95);
     mPod.position.set(s * (cfg.wide + 0.08), 0.96, 0.56);
     bodyGroup.add(mPod);
   }
 
-  // Smooth curved HDR front LED light bar
   const frontLedColor =
     vehicleId === 'toros'
       ? new THREE.Color().setRGB(0.6, 2.4, 1.1)
@@ -1126,7 +1172,6 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
     )
   );
 
-  // Smooth curved HDR rear LED tail light bar
   const brakeLights: THREE.MeshBasicMaterial[] = [];
   const blMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.85, 0.07, 0.06) });
   brakeLights.push(blMat);
@@ -1158,7 +1203,7 @@ function buildAdditionalEvCar(vehicleId: Exclude<VehicleId, 'ksu20'>): CarVisual
     spokeBaseW: 0.064,
     spokeTipW: 0.044,
     rimColor: cfg.rim,
-    rimMetalness: 0.88,
+    rimMetalness: 0.9,
     rimRoughness: 0.16,
     hubCapColor: cfg.accent,
     hubCapRadius: 0.11,

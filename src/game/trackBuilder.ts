@@ -8,13 +8,17 @@ import {
   AVSAR_WORLD_WIDTH,
 } from '../data/avsarSatelliteData';
 import {
-  makeAsphaltTextures,
-  makeBuildingFacadeTexture,
+  makeArchitecturalFacadePbr,
+  makeAsphaltPbrTextures,
+  makeBarkTexture,
   makeChevronSignTexture,
+  makeGrassTuftTexture,
   makeGroundTexture,
   makeKerbTexture,
+  makeMicroTerrainDetailTexture,
+  makePineBranchTexture,
   makeStartBannerTexture,
-  makeTerracottaRoofTexture,
+  makeTerracottaRoofPbr,
   makeWaterTexture,
 } from './textures';
 import { TrackSpec } from './types';
@@ -41,7 +45,10 @@ const SAMPLE_COUNT = 420;
 export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack {
   const group = new THREE.Group();
 
-  scene.fog = new THREE.FogExp2(spec.fogColor, spec.fogDensity * 0.78);
+  // Golden Hour atmospheric horizon fog harmonized with Three.js physical Sky shader!
+  const goldenFogColor =
+    spec.id === 'menzelet' ? 0xc8d8e6 : spec.id === 'ahirdagi' ? 0xc9d0d8 : 0xd8cbb8;
+  scene.fog = new THREE.FogExp2(goldenFogColor, spec.fogDensity * 0.68);
 
   const controlPts = spec.waypoints.map((w) => new THREE.Vector3(w.x, w.y, w.z));
   const curve = new THREE.CatmullRomCurve3(controlPts, true, 'centripetal', 0.45);
@@ -72,14 +79,21 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
   const totalLength = accumDist + rawPts[SAMPLE_COUNT - 1].distanceTo(rawPts[0]);
   const halfWidth = spec.roadWidth * 0.5;
 
-  // 1. Base Outer Terrain Apron + 1:1 Real Satellite Ground Orthoplane for KSÜ Avşar!
+  // 1. Ground Terrain Apron + Detail-Bumped 1:1 Real Satellite Ground Orthoplane for Avşar
+  const microDetailTex = makeMicroTerrainDetailTexture();
   const groundTex = makeGroundTexture(
-    spec.id === 'avsar' ? '#5e6b48' : spec.id === 'ahirdagi' ? '#4a5a3c' : '#7d7552',
-    spec.id === 'avsar' ? 'rgba(72,88,48,0.4)' : 'rgba(54,66,40,0.42)'
+    spec.id === 'avsar' ? '#5c6648' : spec.id === 'ahirdagi' ? '#4a573e' : '#766e50',
+    spec.id === 'avsar' ? 'rgba(68,82,46,0.42)' : 'rgba(54,64,42,0.44)'
   );
   const outerGround = new THREE.Mesh(
     new THREE.PlaneGeometry(1800, 1800),
-    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.96, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({
+      map: groundTex,
+      bumpMap: microDetailTex,
+      bumpScale: 0.3,
+      roughness: 0.95,
+      metalness: 0.02,
+    })
   );
   outerGround.rotation.x = -Math.PI / 2;
   outerGround.position.y = -0.24;
@@ -96,7 +110,9 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
       new THREE.PlaneGeometry(AVSAR_WORLD_WIDTH, AVSAR_WORLD_HEIGHT),
       new THREE.MeshStandardMaterial({
         map: satTex,
-        roughness: 0.92,
+        bumpMap: microDetailTex,
+        bumpScale: 0.38,
+        roughness: 0.93,
         metalness: 0.02,
       })
     );
@@ -106,18 +122,18 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
     group.add(satPlane);
   }
 
-  // 2. Surrounding 360° Natural Sculpted Kahramanmaraş & Ahır Dağı Horizon Mountain Ring!
+  // 2. 360° Natural Sculpted Kahramanmaraş & Ahır Dağı Horizon Mountain Range
   buildHorizonMountainRing(group, spec.id);
 
-  // 3. Smooth 3D Asphalt Road Ribbon + Kerbs + Concrete Sidewalk Curbs
-  const buildRibbon = (
+  // 3. Photorealistic PBR Asphalt Roadway + 3D Sloped FIA Curbs + Concrete Shoulders
+  const buildSlopedRibbon = (
     offsetInner: number,
     offsetOuter: number,
-    yLift: number,
+    yInner: number,
+    yOuter: number,
     vScale: number
   ): THREE.BufferGeometry => {
     const positions: number[] = [];
-    const normals: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
 
@@ -128,11 +144,10 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
 
       const pL = s.pos.clone().addScaledVector(s.right, offsetInner);
       const pR = s.pos.clone().addScaledVector(s.right, offsetOuter);
-      pL.y += yLift;
-      pR.y += yLift;
+      pL.y += yInner;
+      pR.y += yOuter;
 
       positions.push(pL.x, pL.y, pL.z, pR.x, pR.y, pR.z);
-      normals.push(0, 1, 0, 0, 1, 0);
       uvs.push(0, v, 1, v);
 
       if (i < SAMPLE_COUNT) {
@@ -144,43 +159,70 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
+    geo.computeVertexNormals();
     return geo;
   };
 
-  const asphaltTex = makeAsphaltTextures();
+  const asphaltPbr = makeAsphaltPbrTextures();
   const asphaltMat = new THREE.MeshStandardMaterial({
-    map: asphaltTex.map,
-    bumpMap: asphaltTex.bumpMap,
-    bumpScale: 0.08,
-    roughness: 0.72,
+    map: asphaltPbr.map,
+    normalMap: asphaltPbr.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: asphaltPbr.roughnessMap,
+    roughness: 1.0,
     metalness: 0.08,
-    envMapIntensity: 0.85,
+    envMapIntensity: 1.15,
   });
-  const roadMesh = new THREE.Mesh(buildRibbon(-halfWidth, halfWidth, 0.05, 14), asphaltMat);
+  const roadMesh = new THREE.Mesh(
+    buildSlopedRibbon(-halfWidth, halfWidth, 0.05, 0.05, 16),
+    asphaltMat
+  );
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
 
-  const kerbMat = new THREE.MeshStandardMaterial({ map: makeKerbTexture(), roughness: 0.68 });
-  const kerbL = new THREE.Mesh(buildRibbon(-halfWidth - 0.9, -halfWidth, 0.075, 6), kerbMat);
-  const kerbR = new THREE.Mesh(buildRibbon(halfWidth, halfWidth + 0.9, 0.075, 6), kerbMat);
+  // Real 3D Sloped Red/White FIA Motorsport Rumble Curbs!
+  const kerbMat = new THREE.MeshStandardMaterial({
+    map: makeKerbTexture(),
+    roughness: 0.65,
+    metalness: 0.06,
+  });
+  const kerbL = new THREE.Mesh(
+    buildSlopedRibbon(-halfWidth - 0.95, -halfWidth, 0.14, 0.06, 5.5),
+    kerbMat
+  );
+  const kerbR = new THREE.Mesh(
+    buildSlopedRibbon(halfWidth, halfWidth + 0.95, 0.06, 0.14, 5.5),
+    kerbMat
+  );
   kerbL.receiveShadow = true;
   kerbR.receiveShadow = true;
   group.add(kerbL, kerbR);
 
-  const shoulderMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b2, roughness: 0.9 });
-  const shL = new THREE.Mesh(buildRibbon(-halfWidth - 2.1, -halfWidth - 0.9, 0.03, 10), shoulderMat);
-  const shR = new THREE.Mesh(buildRibbon(halfWidth + 0.9, halfWidth + 2.1, 0.03, 10), shoulderMat);
+  // Sloped Gravel / Concrete Verge Dropping Seamlessly to Earth
+  const shoulderMat = new THREE.MeshStandardMaterial({
+    color: 0x8e959c,
+    bumpMap: microDetailTex,
+    bumpScale: 0.25,
+    roughness: 0.92,
+  });
+  const shL = new THREE.Mesh(
+    buildSlopedRibbon(-halfWidth - 2.4, -halfWidth - 0.95, -0.02, 0.13, 10),
+    shoulderMat
+  );
+  const shR = new THREE.Mesh(
+    buildSlopedRibbon(halfWidth + 0.95, halfWidth + 2.4, 0.13, -0.02, 10),
+    shoulderMat
+  );
   shL.receiveShadow = true;
   shR.receiveShadow = true;
   group.add(shL, shR);
 
-  // Elevated viaduct concrete piers for Ahır Dağı & Menzelet
+  // Elevated concrete bridge/viaduct piers for Ahır Dağı & Menzelet
   if (spec.id !== 'avsar') {
-    const skirtMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.86 });
-    const pillarGeo = new THREE.CylinderGeometry(0.9, 1.05, 1, 14);
+    const skirtMat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.85 });
+    const pillarGeo = new THREE.CylinderGeometry(0.9, 1.08, 1, 16);
     for (let i = 0; i < SAMPLE_COUNT; i += 6) {
       const s = samples[i];
       if (s.pos.y > 2.2) {
@@ -202,75 +244,145 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
     }
   }
 
-  // 4. Instanced Safety Barriers, Street Lamps (with arm + HDR warm LED bulb!) & Sharp Corner Chevrons
+  // 4. Real 3D Galvanized Steel Armco Guardrails (Beam + I-Posts + Reflective Studs) + Apex Tire Stacks + Lamps!
+  const guardrailBeams: THREE.Matrix4[] = [];
+  const guardrailPosts: THREE.Matrix4[] = [];
+  const reflectorStuds: THREE.Matrix4[] = [];
+  const tireWallM: THREE.Matrix4[] = [];
   const lampPosts: THREE.Matrix4[] = [];
   const lampArms: THREE.Matrix4[] = [];
   const lampBulbs: THREE.Matrix4[] = [];
-  const barrierPanels: THREE.Matrix4[] = [];
   const chevrons: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
 
-  for (let i = 0; i < SAMPLE_COUNT; i += 4) {
+  for (let i = 0; i < SAMPLE_COUNT; i += 3) {
     const s = samples[i];
     const sNext = samples[(i + 6) % SAMPLE_COUNT];
     const yaw = Math.atan2(s.tangent.x, s.tangent.z);
 
     for (const side of [-1, 1]) {
-      const p = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 1.85));
-      dummy.position.set(p.x, p.y + 0.46, p.z);
+      const p = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 1.95));
+      dummy.position.set(p.x, p.y + 0.62, p.z);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      barrierPanels.push(dummy.matrix.clone());
+      guardrailBeams.push(dummy.matrix.clone());
+
+      // Steel support I-post every 6 samples
+      if (i % 6 === 0) {
+        const pp = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 2.08));
+        dummy.position.set(pp.x, pp.y + 0.38, pp.z);
+        dummy.updateMatrix();
+        guardrailPosts.push(dummy.matrix.clone());
+
+        // Reflective orange/white cat's-eye road delineator on top of rail
+        const rp = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 1.88));
+        dummy.position.set(rp.x, rp.y + 0.66, rp.z);
+        dummy.updateMatrix();
+        reflectorStuds.push(dummy.matrix.clone());
+      }
     }
 
+    // Sharp corner: Motorsport Chevron Signs + 3D Rubber Tire Barrier Stacks on outer apex!
     const turnDot = s.tangent.x * sNext.tangent.x + s.tangent.z * sNext.tangent.z;
-    if (turnDot < 0.94 && i % 8 === 0) {
+    if (turnDot < 0.945) {
       const crossY = s.tangent.x * sNext.tangent.z - s.tangent.z * sNext.tangent.x;
       const outerSide = crossY > 0 ? -1 : 1;
-      const cp = s.pos.clone().addScaledVector(s.right, outerSide * (halfWidth + 2.55));
-      dummy.position.set(cp.x, cp.y + 1.5, cp.z);
-      dummy.rotation.set(0, yaw + (outerSide > 0 ? -0.4 : 0.4), 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      chevrons.push(dummy.matrix.clone());
+
+      if (i % 6 === 0) {
+        const cp = s.pos.clone().addScaledVector(s.right, outerSide * (halfWidth + 2.75));
+        dummy.position.set(cp.x, cp.y + 1.55, cp.z);
+        dummy.rotation.set(0, yaw + (outerSide > 0 ? -0.42 : 0.42), 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        chevrons.push(dummy.matrix.clone());
+      }
+
+      // 2-high stacked rubber tire barriers on outer apex
+      const tp = s.pos.clone().addScaledVector(s.right, outerSide * (halfWidth + 1.48));
+      for (let stack = 0; stack < 2; stack++) {
+        dummy.position.set(tp.x, tp.y + 0.24 + stack * 0.34, tp.z);
+        dummy.rotation.set(Math.PI / 2, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        tireWallM.push(dummy.matrix.clone());
+      }
     }
 
-    if (i % 14 === 0) {
-      const side = (i / 14) % 2 === 0 ? 1 : -1;
-      const p = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 2.55));
-      dummy.position.set(p.x, p.y + 3.5, p.z);
+    if (i % 15 === 0) {
+      const side = (i / 15) % 2 === 0 ? 1 : -1;
+      const p = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 2.65));
+      dummy.position.set(p.x, p.y + 3.6, p.z);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       lampPosts.push(dummy.matrix.clone());
 
-      const ap = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 1.85));
-      dummy.position.set(ap.x, ap.y + 6.9, ap.z);
-      dummy.rotation.set(0, yaw, 0);
+      const ap = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 1.9));
+      dummy.position.set(ap.x, ap.y + 7.1, ap.z);
       dummy.updateMatrix();
       lampArms.push(dummy.matrix.clone());
 
       const bp = s.pos.clone().addScaledVector(s.right, side * (halfWidth + 1.25));
-      dummy.position.set(bp.x, bp.y + 6.82, bp.z);
-      dummy.rotation.set(0, yaw, 0);
+      dummy.position.set(bp.x, bp.y + 7.02, bp.z);
       dummy.updateMatrix();
       lampBulbs.push(dummy.matrix.clone());
     }
   }
 
-  const barrierMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.24, 0.72, 3.3),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.35 }),
-    barrierPanels.length
+  // Galvanized W-beam steel Armco guardrail
+  const armcoMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    metalness: 0.76,
+    roughness: 0.32,
+    envMapIntensity: 1.4,
+  });
+  const armcoMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.14, 0.34, 3.65),
+    armcoMat,
+    guardrailBeams.length
   );
-  barrierPanels.forEach((m, idx) => barrierMesh.setMatrixAt(idx, m));
-  barrierMesh.instanceMatrix.needsUpdate = true;
-  group.add(barrierMesh);
+  guardrailBeams.forEach((m, idx) => armcoMesh.setMatrixAt(idx, m));
+  armcoMesh.instanceMatrix.needsUpdate = true;
 
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.38 });
+  const postMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.14, 0.85, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.5 }),
+    guardrailPosts.length
+  );
+  guardrailPosts.forEach((m, idx) => postMesh.setMatrixAt(idx, m));
+  postMesh.instanceMatrix.needsUpdate = true;
+
+  const refMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.06, 0.14, 0.24),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.9, 0.65, 0.1) }),
+    reflectorStuds.length
+  );
+  reflectorStuds.forEach((m, idx) => refMesh.setMatrixAt(idx, m));
+  refMesh.instanceMatrix.needsUpdate = true;
+  group.add(armcoMesh, postMesh, refMesh);
+
+  if (tireWallM.length > 0) {
+    const tireBarrierMesh = new THREE.InstancedMesh(
+      new THREE.TorusGeometry(0.36, 0.17, 10, 18),
+      new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.85, metalness: 0.05 }),
+      tireWallM.length
+    );
+    const tc = new THREE.Color();
+    tireWallM.forEach((m, idx) => {
+      tireBarrierMesh.setMatrixAt(idx, m);
+      // Alternating dark rubber & FIA red/white tire walls
+      const col = idx % 6 < 2 ? 0xdc2626 : idx % 6 < 4 ? 0xf1f5f9 : 0x181b21;
+      tireBarrierMesh.setColorAt(idx, tc.setHex(col));
+    });
+    tireBarrierMesh.instanceMatrix.needsUpdate = true;
+    if (tireBarrierMesh.instanceColor) tireBarrierMesh.instanceColor.needsUpdate = true;
+    group.add(tireBarrierMesh);
+  }
+
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.36 });
   const poleMesh = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.09, 0.14, 7.0, 10),
+    new THREE.CylinderGeometry(0.09, 0.14, 7.2, 10),
     poleMat,
     lampPosts.length
   );
@@ -278,7 +390,7 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
   poleMesh.instanceMatrix.needsUpdate = true;
 
   const armMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1.5, 0.12, 0.14),
+    new THREE.BoxGeometry(1.55, 0.11, 0.14),
     poleMat,
     lampArms.length
   );
@@ -286,8 +398,8 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
   armMesh.instanceMatrix.needsUpdate = true;
 
   const bulbMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.65, 0.15, 0.32),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.4, 1.32, 1.05) }),
+    new THREE.BoxGeometry(0.65, 0.14, 0.32),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.45, 1.32, 0.98) }),
     lampBulbs.length
   );
   lampBulbs.forEach((m, idx) => bulbMesh.setMatrixAt(idx, m));
@@ -297,7 +409,7 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
   if (chevrons.length > 0) {
     const chevMesh = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1.5, 1.35, 0.14),
-      new THREE.MeshStandardMaterial({ map: makeChevronSignTexture(), roughness: 0.4 }),
+      new THREE.MeshStandardMaterial({ map: makeChevronSignTexture(), roughness: 0.38 }),
       chevrons.length
     );
     chevrons.forEach((m, idx) => chevMesh.setMatrixAt(idx, m));
@@ -305,37 +417,74 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
     group.add(chevMesh);
   }
 
-  // 5. Start / Finish Motorsport Arch + Spectator Grandstand & Paddock Tents!
-  const s0 = samples[0];
+  // 5. Start / Finish Motorsport Arch, F1 Start Lights, Grandstand, Paddock Tents & Flagpoles
+  buildStartFinishComplex(group, samples[0], spec, halfWidth);
+
+  // 6. Track-Specific Architectural Landmarks & Scenery
+  if (spec.id === 'avsar') {
+    buildAvsarArchitecturalCampus(group);
+  } else if (spec.id === 'ahirdagi') {
+    buildAhirDagiTerrain(group);
+  } else {
+    buildMenzeletLakeScenery(group);
+  }
+
+  // 7. AAA Alpha-Cutout Photorealistic Pine Forest & 1,100 Roadside Wild Grass Tufts!
+  buildAlphaCutoutPineForest(group, samples, halfWidth + 5.8, spec.id);
+  buildRoadsideGrassTufts(group, samples, halfWidth + 2.45, spec.id);
+
+  scene.add(group);
+  return {
+    spec,
+    group,
+    curve,
+    samples,
+    totalLength,
+    halfWidth,
+    bounds: { minX, maxX, minZ, maxZ },
+  };
+}
+
+function buildStartFinishComplex(
+  group: THREE.Group,
+  s0: SampledTrackPoint,
+  spec: TrackSpec,
+  halfWidth: number
+): void {
   const archGroup = new THREE.Group();
   archGroup.position.copy(s0.pos);
   archGroup.rotation.y = Math.atan2(s0.tangent.x, s0.tangent.z);
 
-  const gantryMat = new THREE.MeshStandardMaterial({ color: 0x161c28, metalness: 0.68, roughness: 0.3 });
+  const gantryMat = new THREE.MeshStandardMaterial({
+    color: 0x161c28,
+    metalness: 0.72,
+    roughness: 0.28,
+  });
   for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 7.8, 12), gantryMat);
-    leg.position.set(side * (halfWidth + 1.25), 3.9, 0);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 8.0, 14), gantryMat);
+    leg.position.set(side * (halfWidth + 1.3), 4.0, 0);
     leg.castShadow = true;
     archGroup.add(leg);
   }
+
   const banner = new THREE.Mesh(
-    new THREE.BoxGeometry(spec.roadWidth + 3.4, 2.25, 0.65),
-    new THREE.MeshStandardMaterial({ map: makeStartBannerTexture(spec.name), roughness: 0.35 })
+    new THREE.BoxGeometry(spec.roadWidth + 3.5, 2.3, 0.65),
+    new THREE.MeshStandardMaterial({ map: makeStartBannerTexture(spec.name), roughness: 0.32 })
   );
-  banner.position.set(0, 6.9, 0);
+  banner.position.set(0, 7.0, 0);
   archGroup.add(banner);
 
-  // Starting light gantry pods (5 motorsport start lights!)
+  // 5 F1-style LED Start Light Pods
   for (let l = -2; l <= 2; l++) {
-    const lightPod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.25, 14), gantryMat);
-    lightPod.rotation.x = Math.PI / 2;
-    lightPod.position.set(l * 1.05, 5.45, 0.35);
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.26, 14), gantryMat);
+    pod.rotation.x = Math.PI / 2;
+    pod.position.set(l * 1.05, 5.5, 0.35);
     const lens = new THREE.Mesh(
       new THREE.CircleGeometry(0.16, 14),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.8, 0.25, 0.15) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.9, 0.22, 0.12) })
     );
-    lens.position.set(l * 1.05, 5.45, 0.49);
-    archGroup.add(lightPod, lens);
+    lens.position.set(l * 1.05, 5.5, 0.49);
+    archGroup.add(pod, lens);
   }
 
   const startLine = new THREE.Mesh(
@@ -343,15 +492,15 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
     new THREE.MeshBasicMaterial({ map: makeKerbTexture() })
   );
   startLine.rotation.x = -Math.PI / 2;
-  startLine.position.set(0, 0.1, 0);
+  startLine.position.set(0, 0.095, 0);
   archGroup.add(startLine);
 
-  // Motorsport Grandstand & Team Paddock Canopies alongside Start/Finish Straight
+  // Shaded Motorsport Spectator Grandstand
   const standGroup = new THREE.Group();
-  standGroup.position.set(-(halfWidth + 9.5), 0, -4);
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85 });
-  const seatOrange = new THREE.MeshStandardMaterial({ color: 0xff5a00, roughness: 0.55 });
-  const seatNavy = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 });
+  standGroup.position.set(-(halfWidth + 9.8), 0, -4);
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.84 });
+  const seatOrange = new THREE.MeshStandardMaterial({ color: 0xff5a00, roughness: 0.5 });
+  const seatNavy = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
   for (let tier = 0; tier < 5; tier++) {
     const step = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.75, 22), concreteMat);
     step.position.set(-tier * 1.25, 0.4 + tier * 0.75, 0);
@@ -365,10 +514,10 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
     standGroup.add(step, seats);
   }
   const canopyRoof = new THREE.Mesh(
-    new THREE.BoxGeometry(8.2, 0.28, 23),
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4, metalness: 0.2 })
+    new THREE.BoxGeometry(8.4, 0.28, 23.2),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.38, metalness: 0.2 })
   );
-  canopyRoof.position.set(-2.6, 6.6, 0);
+  canopyRoof.position.set(-2.6, 6.65, 0);
   canopyRoof.rotation.z = -0.14;
   canopyRoof.castShadow = true;
   standGroup.add(canopyRoof);
@@ -379,14 +528,14 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
   }
   archGroup.add(standGroup);
 
-  // Motorsport Paddock Tents & Flags on opposite side
+  // Motorsport Paddock Canopies + Turkish & KSÜ Flags!
   const tentColors = [0xff5a00, 0xf8fafc, 0x0ea5e9];
   for (let t = 0; t < 3; t++) {
-    const tx = halfWidth + 7.2;
+    const tx = halfWidth + 7.4;
     const tz = -12 + t * 11;
     const tentTop = new THREE.Mesh(
       new THREE.ConeGeometry(3.6, 1.8, 4),
-      new THREE.MeshStandardMaterial({ color: tentColors[t], roughness: 0.55 })
+      new THREE.MeshStandardMaterial({ color: tentColors[t], roughness: 0.5 })
     );
     tentTop.rotation.y = Math.PI / 4;
     tentTop.position.set(tx, 3.5, tz);
@@ -401,55 +550,40 @@ export function buildTrackWorld(scene: THREE.Scene, spec: TrackSpec): BuiltTrack
     }
   }
 
-  group.add(archGroup);
-
-  // 6. Track-Specific Iconic Landmarks
-  if (spec.id === 'avsar') {
-    buildAvsarRealSatelliteCampus(group);
-  } else if (spec.id === 'ahirdagi') {
-    buildAhirDagiTerrain(group);
-  } else {
-    buildMenzeletLakeScenery(group);
+  // Tall Flagpoles lining the Start/Finish straight
+  const poleSilver = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+  const trFlagMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65, side: THREE.DoubleSide });
+  const ksuFlagMat = new THREE.MeshStandardMaterial({ color: 0xff5a00, roughness: 0.65, side: THREE.DoubleSide });
+  for (let f = 0; f < 4; f++) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 9.5, 8), poleSilver);
+    pole.position.set(halfWidth + 4.4, 4.75, -14 + f * 9.5);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.25), f % 2 === 0 ? trFlagMat : ksuFlagMat);
+    flag.position.set(halfWidth + 5.45, 8.75, -14 + f * 9.5);
+    archGroup.add(pole, flag);
   }
 
-  // 7. Realistic Organic Rounded Mediterranean Pine & Cypress Forests
-  buildRealisticMediterraneanForest(group, samples, halfWidth + 5.8, spec.id);
-
-  scene.add(group);
-  return {
-    spec,
-    group,
-    curve,
-    samples,
-    totalLength,
-    halfWidth,
-    bounds: { minX, maxX, minZ, maxZ },
-  };
+  group.add(archGroup);
 }
 
-/**
- * 360° Smooth Undulating Kahramanmaraş & Ahır Dağı Mountain Horizon Ring
- * Replaces flat distant emptiness with realistic organically displaced natural mountain ranges!
- */
+/** 360° Smooth Undulating Kahramanmaraş & Ahır Dağı Mountain Horizon Ring */
 function buildHorizonMountainRing(group: THREE.Group, trackId: string): void {
-  const segsR = 14;
-  const segsA = 96;
+  const segsR = 16;
+  const segsA = 112;
   const innerR = trackId === 'avsar' ? 335 : 310;
-  const outerR = 720;
+  const outerR = 760;
 
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
 
-  const cValley = new THREE.Color(trackId === 'menzelet' ? 0x5c7252 : 0x4f6443);
-  const cMid = new THREE.Color(trackId === 'ahirdagi' ? 0x576659 : 0x627359);
-  const cPeak = new THREE.Color(trackId === 'ahirdagi' ? 0x9aa7b4 : 0x869288);
+  const cValley = new THREE.Color(trackId === 'menzelet' ? 0x586d4f : 0x4f6143);
+  const cMid = new THREE.Color(trackId === 'ahirdagi' ? 0x5c6a5d : 0x67725c);
+  const cPeak = new THREE.Color(trackId === 'ahirdagi' ? 0x9ca5ae : 0x8e9389);
   const tmpColor = new THREE.Color();
 
   for (let ir = 0; ir <= segsR; ir++) {
     const tr = ir / segsR;
     const r = innerR + (outerR - innerR) * tr;
-    // Smooth rise from valley edge -> mountain ridge peak -> distant gentle drop
     const envelope = Math.sin(tr * Math.PI) * Math.pow(tr, 0.55);
 
     for (let ia = 0; ia <= segsA; ia++) {
@@ -457,15 +591,13 @@ function buildHorizonMountainRing(group: THREE.Group, trackId: string): void {
       const x = Math.cos(ang) * r;
       const z = Math.sin(ang) * r;
 
-      // Multi-octave organic ridge height (tallest to the North = Ahır Dağı!)
-      const northBoost = 1.0 + Math.max(0, -Math.sin(ang)) * 0.85;
+      const northBoost = 1.0 + Math.max(0, -Math.sin(ang)) * 0.9;
       const n1 = Math.sin(ang * 3.0 + 0.5) * 0.5 + 0.5;
       const n2 = Math.sin(ang * 7.0 - 1.2 + tr * 2.5) * 0.5 + 0.5;
       const n3 = Math.cos(ang * 13.0 + tr * 5.0) * 0.5 + 0.5;
-      const heightFactor = trackId === 'ahirdagi' ? 125 : 88;
+      const heightFactor = trackId === 'ahirdagi' ? 128 : 92;
       let y = -0.3 + envelope * northBoost * heightFactor * (0.45 * n1 + 0.35 * n2 + 0.2 * n3);
 
-      // Keep Menzelet eastern lake side lower so the reservoir opens wide to the horizon
       if (trackId === 'menzelet' && Math.cos(ang) > 0.25) {
         y *= 0.22;
       }
@@ -499,52 +631,72 @@ function buildHorizonMountainRing(group: THREE.Group, trackId: string): void {
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
-  const mesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.94,
-      metalness: 0.02,
-    })
+  group.add(
+    new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.94,
+        metalness: 0.02,
+      })
+    )
   );
-  group.add(mesh);
 }
 
 /**
- * Exact 1:1 KSÜ Avşar Campus Buildings, Kampüs Camii, Roundabout Monument, Fountain Plaza & Parked Cars
- * Positioned directly over their real footprints on `public/maps/avsar-satellite.jpg`!
+ * Architectural-Grade 1:1 KSÜ Avşar Campus Buildings:
+ * - Reflective glass PBR facades (windows catch Golden Hour sky reflections while travertine walls stay matte!)
+ * - Ground stone plinths, protruding horizontal story ledges, sloped normal-mapped terracotta hip roofs & rooftop details
+ * - Hero Domed Kampüs Camii, Rektörlük Fountain Plaza, SE Roundabout Monument & Parked Campus Cars!
  */
-function buildAvsarRealSatelliteCampus(group: THREE.Group): void {
+function buildAvsarArchitecturalCampus(group: THREE.Group): void {
+  const beigePbr = makeArchitecturalFacadePbr('#e6dcc8', '#b84b36');
+  const creamPbr = makeArchitecturalFacadePbr('#f0e7d6', '#c85a32');
+  const roofPbr = makeTerracottaRoofPbr();
+
   const facadeBeige = new THREE.MeshStandardMaterial({
-    map: makeBuildingFacadeTexture('#e7decb', '#b94a39'),
-    roughness: 0.72,
+    map: beigePbr.map,
+    normalMap: beigePbr.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: beigePbr.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.14,
+    envMapIntensity: 1.45,
   });
   const facadeCream = new THREE.MeshStandardMaterial({
-    map: makeBuildingFacadeTexture('#f1e9d8', '#c85a32'),
-    roughness: 0.68,
+    map: creamPbr.map,
+    normalMap: creamPbr.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: creamPbr.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.14,
+    envMapIntensity: 1.45,
   });
   const redRoof = new THREE.MeshStandardMaterial({
-    map: makeTerracottaRoofTexture(),
-    roughness: 0.74,
+    map: roofPbr.map,
+    normalMap: roofPbr.normalMap,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughness: 0.72,
   });
   const slateRoof = new THREE.MeshStandardMaterial({
     color: 0x475569,
-    roughness: 0.62,
-    metalness: 0.22,
+    roughness: 0.58,
+    metalness: 0.25,
   });
   const creamRoof = new THREE.MeshStandardMaterial({
-    color: 0xd9cfc0,
+    color: 0xd8cec0,
     roughness: 0.78,
   });
-  const corniceMat = new THREE.MeshStandardMaterial({ color: 0xdcd2c0, roughness: 0.8 });
+  const stonePlinthMat = new THREE.MeshStandardMaterial({ color: 0xbcb3a4, roughness: 0.86 });
+  const corniceMat = new THREE.MeshStandardMaterial({ color: 0xe2d8c7, roughness: 0.78 });
+  const hvacMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.45 });
   const domeMat = new THREE.MeshStandardMaterial({
     color: 0xe6edf4,
-    metalness: 0.68,
-    roughness: 0.2,
-    envMapIntensity: 1.65,
+    metalness: 0.72,
+    roughness: 0.18,
+    envMapIntensity: 1.85,
   });
 
-  // Reusable 4-sided pitched hip roof geometry (rotated 45 deg so edges align cleanly with rectangle!)
   const hipRoofGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
   hipRoofGeo.rotateY(Math.PI / 4);
 
@@ -556,28 +708,45 @@ function buildAvsarRealSatelliteCampus(group: THREE.Group): void {
     const wallMat = b.mat === 'cream' ? facadeCream : facadeBeige;
     const roofMat = b.roof === 'red' ? redRoof : b.roof === 'slate' ? slateRoof : creamRoof;
 
+    // Ground stone architectural plinth base
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.8, 1.35, b.d + 0.8), stonePlinthMat);
+    plinth.position.y = 0.675;
+    plinth.receiveShadow = true;
+    bGroup.add(plinth);
+
+    // Main reflective-glass & stucco facade volume
     const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), wallMat);
     body.position.y = b.h * 0.5;
     body.castShadow = true;
     body.receiveShadow = true;
     bGroup.add(body);
 
-    const cornice = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.9, 0.55, b.d + 0.9), corniceMat);
-    cornice.position.y = b.h + 0.27;
-    bGroup.add(cornice);
+    // Mid-height architectural concrete belt ledge + top eave cornice
+    const midBand = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.5, 0.36, b.d + 0.5), corniceMat);
+    midBand.position.y = b.h * 0.52;
+    const topCornice = new THREE.Mesh(new THREE.BoxGeometry(b.w + 1.25, 0.6, b.d + 1.25), corniceMat);
+    topCornice.position.y = b.h + 0.3;
+    bGroup.add(midBand, topCornice);
 
-    // Authentic sloped hipped terracotta/slate roof!
-    const roofH = Math.min(4.2, Math.max(2.1, Math.min(b.w, b.d) * 0.22));
+    // Sloped hipped roof with overhanging eaves
+    const roofH = Math.min(4.0, Math.max(2.0, Math.min(b.w, b.d) * 0.21));
     const pitchedRoof = new THREE.Mesh(hipRoofGeo, roofMat);
-    pitchedRoof.scale.set(b.w + 0.8, roofH, b.d + 0.8);
-    pitchedRoof.position.y = b.h + 0.55 + roofH * 0.5;
+    pitchedRoof.scale.set(b.w + 1.15, roofH, b.d + 1.15);
+    pitchedRoof.position.y = b.h + 0.6 + roofH * 0.5;
     pitchedRoof.castShadow = true;
     bGroup.add(pitchedRoof);
+
+    // Subtle rooftop HVAC / skylight unit on larger faculty wings
+    if (b.w > 22 && b.roof !== 'red') {
+      const hvac = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 2.2), hvacMat);
+      hvac.position.set(b.w * 0.18, b.h + 1.2, 0);
+      bGroup.add(hvac);
+    }
 
     group.add(bGroup);
   }
 
-  // Exact 1:1 Domed Kampüs Camii with 4 corner half-domes & twin minarets
+  // Hero Kampüs Camii
   const mPos = AVSAR_LANDMARKS.mosque;
   const mosque = new THREE.Group();
   mosque.position.set(mPos.x, 0, mPos.z);
@@ -587,24 +756,24 @@ function buildAvsarRealSatelliteCampus(group: THREE.Group): void {
   mBase.castShadow = true;
   mBase.receiveShadow = true;
 
-  const mDrum = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 8.6, 2.2, 24), facadeCream);
+  const mDrum = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 8.6, 2.3, 28), facadeCream);
   mDrum.position.y = 10.4;
   const mDome = new THREE.Mesh(
-    new THREE.SphereGeometry(8.2, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    new THREE.SphereGeometry(8.2, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.52),
     domeMat
   );
-  mDome.position.y = 11.3;
+  mDome.position.y = 11.35;
   const finial = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.14, 2.4, 8),
-    new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.9, roughness: 0.2 })
+    new THREE.CylinderGeometry(0.08, 0.14, 2.5, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.92, roughness: 0.18 })
   );
-  finial.position.y = 20.5;
+  finial.position.y = 20.6;
   mosque.add(mBase, mDrum, mDome, finial);
 
   for (const sx of [-6.5, 6.5]) {
     for (const sz of [-6.5, 6.5]) {
       const subDome = new THREE.Mesh(
-        new THREE.SphereGeometry(2.6, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        new THREE.SphereGeometry(2.6, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
         domeMat
       );
       subDome.position.set(sx, 9.5, sz);
@@ -612,97 +781,96 @@ function buildAvsarRealSatelliteCampus(group: THREE.Group): void {
     }
   }
   for (const mx of [-10.5, 10.5]) {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.92, 23, 16), facadeCream);
-    shaft.position.set(mx, 11.5, -8.5);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.92, 23.5, 16), corniceMat);
+    shaft.position.set(mx, 11.75, -8.5);
     shaft.castShadow = true;
     const b1 = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 0.98, 0.85, 16), domeMat);
     b1.position.set(mx, 16.5, -8.5);
     const b2 = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 0.9, 0.8, 16), domeMat);
-    b2.position.set(mx, 20.5, -8.5);
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.82, 4.6, 16), domeMat);
-    spire.position.set(mx, 25.3, -8.5);
+    b2.position.set(mx, 20.6, -8.5);
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.82, 4.7, 16), domeMat);
+    spire.position.set(mx, 25.6, -8.5);
     mosque.add(shaft, b1, b2, spire);
   }
   group.add(mosque);
 
-  // Exact SE Roundabout Island Monument
+  // SE Roundabout Landscaped Island & Monument
   const rb = AVSAR_LANDMARKS.roundabout;
   const rbCurb = new THREE.Mesh(
-    new THREE.CylinderGeometry(7.2, 7.6, 0.45, 32),
-    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85 })
+    new THREE.CylinderGeometry(7.2, 7.6, 0.45, 36),
+    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.82 })
   );
   rbCurb.position.set(rb.x, 0.22, rb.z);
   const rbLawn = new THREE.Mesh(
-    new THREE.CylinderGeometry(6.6, 6.6, 0.52, 32),
-    new THREE.MeshStandardMaterial({ color: 0x3f7036, roughness: 0.92 })
+    new THREE.CylinderGeometry(6.6, 6.6, 0.52, 36),
+    new THREE.MeshStandardMaterial({ color: 0x3b6832, roughness: 0.92 })
   );
   rbLawn.position.set(rb.x, 0.26, rb.z);
   const rbSpire = new THREE.Mesh(
-    new THREE.ConeGeometry(1.5, 6.8, 12),
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.35, roughness: 0.3 })
+    new THREE.ConeGeometry(1.4, 7.0, 16),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.4, roughness: 0.25 })
   );
-  rbSpire.position.set(rb.x, 3.8, rb.z);
+  rbSpire.position.set(rb.x, 3.85, rb.z);
   group.add(rbCurb, rbLawn, rbSpire);
 
   // Rektörlük Ceremonial Circular Fountain Pool
   const fp = AVSAR_LANDMARKS.fountain;
   const poolRim = new THREE.Mesh(
-    new THREE.TorusGeometry(6.2, 0.55, 12, 32),
-    new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.8 })
+    new THREE.TorusGeometry(6.2, 0.55, 14, 36),
+    new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.78 })
   );
   poolRim.rotation.x = Math.PI / 2;
   poolRim.position.set(fp.x, 0.45, fp.z);
   const poolWater = new THREE.Mesh(
-    new THREE.CircleGeometry(6.0, 28),
+    new THREE.CircleGeometry(6.0, 32),
     new THREE.MeshPhysicalMaterial({
-      color: 0x0ea5e9,
-      roughness: 0.1,
-      metalness: 0.25,
+      color: 0x0c8cc4,
+      roughness: 0.06,
+      metalness: 0.2,
       clearcoat: 1,
+      envMapIntensity: 2.0,
     })
   );
   poolWater.rotation.x = -Math.PI / 2;
   poolWater.position.set(fp.x, 0.35, fp.z);
   group.add(poolRim, poolWater);
 
-  // Instanced Parked 3D Cars inside real campus parking lots (adds instant living campus scale!)
+  // Parked 3D Cars in Real Campus Parking Lots (horizontal capsule sedans!)
   const parkingLots: Array<[number, number, number, number]> = [
-    [-198, 20, 6, 2], // SW parking lot
-    [2, -96, 8, 2], // North Ziraat parking lot
-    [164, 30, 5, 2], // SE Rektörlük parking lot
+    [-198, 20, 6, 2],
+    [2, -96, 8, 2],
+    [164, 30, 5, 2],
   ];
   const carMatrices: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
   for (const [cx, cz, cols, rows] of parkingLots) {
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        if ((c + r * 3) % 3 === 0) continue; // realistic partial occupancy
-        dummy.position.set(cx + (c - cols * 0.5) * 4.4, 0.62, cz + (r - 0.5) * 6.5);
+        if ((c + r * 3) % 3 === 0) continue;
+        dummy.position.set(cx + (c - cols * 0.5) * 4.4, 0.6, cz + (r - 0.5) * 6.5);
         dummy.rotation.set(0, r === 0 ? 0 : Math.PI, 0);
-        dummy.scale.set(1, 1, 1);
+        dummy.scale.set(1.0, 0.72, 1.0);
         dummy.updateMatrix();
         carMatrices.push(dummy.matrix.clone());
       }
     }
   }
-  const parkedCarGeo = new THREE.CapsuleGeometry(0.82, 2.2, 6, 12);
+  const parkedCarGeo = new THREE.CapsuleGeometry(0.82, 2.2, 6, 14);
   parkedCarGeo.rotateX(Math.PI / 2);
   const parkedCars = new THREE.InstancedMesh(
     parkedCarGeo,
     new THREE.MeshPhysicalMaterial({
       color: 0xdbe4ee,
-      roughness: 0.25,
-      metalness: 0.4,
-      clearcoat: 0.8,
+      roughness: 0.22,
+      metalness: 0.42,
+      clearcoat: 0.85,
     }),
     carMatrices.length
   );
   const palette = [0xe2e8f0, 0x334155, 0x991b1b, 0x1d4ed8, 0x64748b, 0xf8fafc];
   const tmpC = new THREE.Color();
   carMatrices.forEach((m, i) => {
-    const mScaled = m.clone();
-    mScaled.scale(new THREE.Vector3(1.0, 0.72, 1.0));
-    parkedCars.setMatrixAt(i, mScaled);
+    parkedCars.setMatrixAt(i, m);
     parkedCars.setColorAt(i, tmpC.setHex(palette[i % palette.length]));
   });
   parkedCars.instanceMatrix.needsUpdate = true;
@@ -711,8 +879,7 @@ function buildAvsarRealSatelliteCampus(group: THREE.Group): void {
 }
 
 function buildAhirDagiTerrain(group: THREE.Group): void {
-  // Smooth organic mountain peaks around the Başkonuş highland circuit (no sharp 8-sided cones!)
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x607063, roughness: 0.92 });
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x5c6b5e, roughness: 0.92 });
   const peaks: Array<[number, number, number, number]> = [
     [-225, -155, 78, 54],
     [15, -205, 95, 68],
@@ -742,20 +909,20 @@ function buildAhirDagiTerrain(group: THREE.Group): void {
 
 function buildMenzeletLakeScenery(group: THREE.Group): void {
   const lake = new THREE.Mesh(
-    new THREE.PlaneGeometry(860, 860),
+    new THREE.PlaneGeometry(900, 900),
     new THREE.MeshPhysicalMaterial({
       map: makeWaterTexture(),
-      roughness: 0.08,
-      metalness: 0.38,
+      roughness: 0.06,
+      metalness: 0.35,
       clearcoat: 1.0,
-      envMapIntensity: 1.8,
+      envMapIntensity: 2.1,
     })
   );
   lake.rotation.x = -Math.PI / 2;
   lake.position.set(310, 0.08, 25);
   group.add(lake);
 
-  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5d7457, roughness: 0.94 });
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5c7255, roughness: 0.94 });
   const hills: Array<[number, number, number, number]> = [
     [-290, -165, 95, 48],
     [-310, 55, 105, 44],
@@ -772,19 +939,17 @@ function buildMenzeletLakeScenery(group: THREE.Group): void {
 }
 
 /**
- * Realistic Rounded Botanical Mediterranean Stone Pines (Umbrella Canopies) & Cypresses via InstancedMesh!
- * On `avsar`, places all 450 trees at their EXACT 1:1 coordinates extracted from the real satellite photo!
+ * AAA Alpha-Cutout Photorealistic Mediterranean Pine & Cypress Forest (NO Cartoon Balls or Cones!)
+ * Builds each tree from a real furrowed-bark trunk + 6 intersecting layered alpha-tested pine-needle branch cards!
  */
-function buildRealisticMediterraneanForest(
+function buildAlphaCutoutPineForest(
   group: THREE.Group,
   samples: SampledTrackPoint[],
   clearance: number,
   trackId: string
 ): void {
   const trunkM: THREE.Matrix4[] = [];
-  const umbrellaLowM: THREE.Matrix4[] = [];
-  const umbrellaHighM: THREE.Matrix4[] = [];
-  const cypressM: THREE.Matrix4[] = [];
+  const cardM: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
 
   let seed = trackId === 'avsar' ? 1337 : trackId === 'ahirdagi' ? 4242 : 7777;
@@ -794,41 +959,36 @@ function buildRealisticMediterraneanForest(
   };
 
   const addTree = (x: number, baseY: number, z: number, scale: number, kind: number) => {
-    const rotY = rand() * Math.PI * 2;
-    dummy.rotation.set(0, rotY, 0);
+    const baseRot = rand() * Math.PI * 2;
 
-    if (kind === 0) {
-      // Mediterranean Umbrella Stone Pine (rounded multi-lobe organic foliage crown!)
-      dummy.scale.set(scale, scale, scale);
-      dummy.position.set(x, baseY + 1.8 * scale, z);
-      dummy.updateMatrix();
-      trunkM.push(dummy.matrix.clone());
+    // Furrowed bark tapered trunk
+    dummy.position.set(x, baseY + 2.1 * scale, z);
+    dummy.rotation.set((rand() - 0.5) * 0.06, baseRot, (rand() - 0.5) * 0.06);
+    dummy.scale.set(scale, scale * (kind === 1 ? 1.2 : 1.0), scale);
+    dummy.updateMatrix();
+    trunkM.push(dummy.matrix.clone());
 
-      dummy.scale.set(1.25 * scale, 0.72 * scale, 1.15 * scale);
-      dummy.position.set(x, baseY + 4.0 * scale, z);
+    // 3 intersecting vertical star-planes + 2 horizontal/tilted umbrella crown bough cards = crisp 360° pine needles!
+    const heightScale = kind === 1 ? 1.45 : 1.05;
+    const widthScale = kind === 1 ? 0.78 : 1.25;
+    for (let c = 0; c < 3; c++) {
+      dummy.position.set(x, baseY + (4.2 + c * 0.25) * scale, z);
+      dummy.rotation.set(0, baseRot + (c * Math.PI) / 3, 0);
+      dummy.scale.set(widthScale * scale, heightScale * scale, 1);
       dummy.updateMatrix();
-      umbrellaLowM.push(dummy.matrix.clone());
-
-      dummy.scale.set(0.92 * scale, 0.64 * scale, 0.98 * scale);
-      dummy.position.set(x + 0.35 * scale, baseY + 5.1 * scale, z - 0.25 * scale);
+      cardM.push(dummy.matrix.clone());
+    }
+    // Tilted sunlit crown canopy boughs (fills overhead/top-down angle realistically!)
+    for (let t = 0; t < 2; t++) {
+      dummy.position.set(x, baseY + (5.2 + t * 0.95) * scale, z);
+      dummy.rotation.set(Math.PI * 0.36, baseRot + t * 1.55, 0.22 * (t === 0 ? 1 : -1));
+      dummy.scale.set(widthScale * 1.08 * scale, widthScale * 1.08 * scale, 1);
       dummy.updateMatrix();
-      umbrellaHighM.push(dummy.matrix.clone());
-    } else {
-      // Soft Rounded Anatolian Cypress / Tall Pine
-      dummy.scale.set(scale * 0.85, scale * 1.15, scale * 0.85);
-      dummy.position.set(x, baseY + 1.4 * scale, z);
-      dummy.updateMatrix();
-      trunkM.push(dummy.matrix.clone());
-
-      dummy.scale.set(0.85 * scale, 2.25 * scale, 0.85 * scale);
-      dummy.position.set(x, baseY + 4.4 * scale, z);
-      dummy.updateMatrix();
-      cypressM.push(dummy.matrix.clone());
+      cardM.push(dummy.matrix.clone());
     }
   };
 
   if (trackId === 'avsar') {
-    // 1. Place all 450 REAL 1:1 satellite-sampled trees inside the Avşar Campus footprint!
     for (const [tx, tz, sc, kind] of AVSAR_SATELLITE_TREES) {
       let tooClose = false;
       for (let i = 0; i < samples.length; i += 3) {
@@ -844,16 +1004,14 @@ function buildRealisticMediterraneanForest(
         addTree(tx, 0, tz, sc, kind);
       }
     }
-
-    // 2. Surrounding outer grove belt blending campus into Kahramanmaraş hills
-    for (let k = 0; k < 160; k++) {
+    for (let k = 0; k < 150; k++) {
       const ang = rand() * Math.PI * 2;
-      const rx = 325 + rand() * 85;
-      const rz = 155 + rand() * 110;
-      addTree(Math.cos(ang) * rx, 0, Math.sin(ang) * rz, 0.85 + rand() * 0.85, rand() < 0.65 ? 0 : 1);
+      const rx = 325 + rand() * 90;
+      const rz = 158 + rand() * 115;
+      addTree(Math.cos(ang) * rx, 0, Math.sin(ang) * rz, 0.85 + rand() * 0.85, rand() < 0.62 ? 0 : 1);
     }
   } else {
-    const targetCount = trackId === 'ahirdagi' ? 340 : 210;
+    const targetCount = trackId === 'ahirdagi' ? 320 : 200;
     let attempts = 0;
     while (trunkM.length < targetCount && attempts < targetCount * 6) {
       attempts++;
@@ -879,55 +1037,102 @@ function buildRealisticMediterraneanForest(
         }
       }
       if (tooClose) continue;
-
       const baseY = trackId === 'ahirdagi' ? Math.max(0, nearestY * 0.45) : 0;
-      addTree(x, baseY, z, 0.78 + rand() * 0.78, rand() < 0.62 ? 0 : 1);
+      addTree(x, baseY, z, 0.8 + rand() * 0.8, rand() < 0.62 ? 0 : 1);
     }
   }
 
   const trunks = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.18, 0.34, 3.6, 8),
-    new THREE.MeshStandardMaterial({ color: 0x5c3e28, roughness: 0.94 }),
+    new THREE.CylinderGeometry(0.16, 0.34, 4.4, 8),
+    new THREE.MeshStandardMaterial({ map: makeBarkTexture(), roughness: 0.95 }),
     trunkM.length
   );
-  const crownLow = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(2.1, 2),
-    new THREE.MeshStandardMaterial({ color: 0x264f2c, roughness: 0.88 }),
-    umbrellaLowM.length
-  );
-  const crownHigh = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1.75, 2),
-    new THREE.MeshStandardMaterial({ color: 0x336638, roughness: 0.84 }),
-    umbrellaHighM.length
-  );
-  const cypress = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1.45, 2),
-    new THREE.MeshStandardMaterial({ color: 0x1f4528, roughness: 0.86 }),
-    cypressM.length
+  const foliageCards = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(5.6, 5.8),
+    new THREE.MeshStandardMaterial({
+      map: makePineBranchTexture(),
+      alphaTest: 0.4,
+      side: THREE.DoubleSide,
+      roughness: 0.86,
+      metalness: 0.02,
+    }),
+    cardM.length
   );
 
-  const palette = [0x264f2c, 0x2f5e34, 0x1e4425, 0x38663a, 0x2a542f];
-  const tmpC = new THREE.Color();
-
+  const tintPalette = [0xffffff, 0xeef6e4, 0xd8ebd0, 0xf5f0da, 0xcce0c4];
+  const tc = new THREE.Color();
   trunkM.forEach((m, i) => trunks.setMatrixAt(i, m));
-  umbrellaLowM.forEach((m, i) => {
-    crownLow.setMatrixAt(i, m);
-    crownLow.setColorAt(i, tmpC.setHex(palette[i % palette.length]));
-  });
-  umbrellaHighM.forEach((m, i) => {
-    crownHigh.setMatrixAt(i, m);
-    crownHigh.setColorAt(i, tmpC.setHex(palette[(i + 2) % palette.length]));
-  });
-  cypressM.forEach((m, i) => {
-    cypress.setMatrixAt(i, m);
-    cypress.setColorAt(i, tmpC.setHex(palette[(i + 1) % palette.length]));
+  cardM.forEach((m, i) => {
+    foliageCards.setMatrixAt(i, m);
+    foliageCards.setColorAt(i, tc.setHex(tintPalette[i % tintPalette.length]));
   });
 
-  [trunks, crownLow, crownHigh, cypress].forEach((m) => {
-    if (m.count === 0) return;
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    m.castShadow = m !== trunks;
-    group.add(m);
+  trunks.instanceMatrix.needsUpdate = true;
+  foliageCards.instanceMatrix.needsUpdate = true;
+  if (foliageCards.instanceColor) foliageCards.instanceColor.needsUpdate = true;
+  foliageCards.castShadow = true;
+  foliageCards.receiveShadow = true;
+  group.add(trunks, foliageCards);
+}
+
+/**
+ * 1,100 Instanced Roadside Wild Mediterranean Grass Tufts & Dry Stalks
+ * Grounds the road curbs naturally into the campus earth with zero harsh polygon seams!
+ */
+function buildRoadsideGrassTufts(
+  group: THREE.Group,
+  samples: SampledTrackPoint[],
+  baseOffset: number,
+  trackId: string
+): void {
+  const tuftM: THREE.Matrix4[] = [];
+  const dummy = new THREE.Object3D();
+
+  let seed = trackId === 'avsar' ? 9901 : 4412;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (let i = 0; i < samples.length; i += 2) {
+    const s = samples[i];
+    if (s.pos.y > 2.2) continue; // No grass floating on elevated bridge decks!
+    for (const side of [-1, 1]) {
+      for (let g = 0; g < 2; g++) {
+        const distOut = baseOffset + rand() * 3.8;
+        const p = s.pos.clone().addScaledVector(s.right, side * distOut);
+        const sc = 0.65 + rand() * 0.75;
+        const rot = rand() * Math.PI;
+
+        // Crossed 2-card grass cluster for lush 3D visibility from every angle
+        for (let k = 0; k < 2; k++) {
+          dummy.position.set(p.x, p.y + 0.42 * sc, p.z);
+          dummy.rotation.set(0, rot + k * Math.PI * 0.5, 0);
+          dummy.scale.set(sc * 1.2, sc, 1);
+          dummy.updateMatrix();
+          tuftM.push(dummy.matrix.clone());
+        }
+      }
+    }
+  }
+
+  const grassMesh = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1.15, 0.95),
+    new THREE.MeshStandardMaterial({
+      map: makeGrassTuftTexture(),
+      alphaTest: 0.38,
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+    }),
+    tuftM.length
+  );
+  const tints = [0xffffff, 0xeae6cc, 0xd8e6c8, 0xf2e4c2];
+  const tc = new THREE.Color();
+  tuftM.forEach((m, idx) => {
+    grassMesh.setMatrixAt(idx, m);
+    grassMesh.setColorAt(idx, tc.setHex(tints[idx % tints.length]));
   });
+  grassMesh.instanceMatrix.needsUpdate = true;
+  if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+  group.add(grassMesh);
 }
